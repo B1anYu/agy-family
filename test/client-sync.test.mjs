@@ -260,7 +260,7 @@ test('both join commands preserve private offsets across token rotations and res
   await runCli(home, origin, ['join', origin, second.token, '--no-hook']);
   assert.equal(await total(first.member.id), 100);
   const third = await rotate();
-  await joinViaHook(encodeInviteUri({ url: origin, token: third.token, memberName: 'Old name' }));
+  await runCli(home, origin, ['join', encodeInviteUri({ url: origin, token: third.token, memberName: 'Old name' }), '--no-hook']);
   assert.equal(await total(first.member.id), 100);
   await assert.rejects(runCli(home, origin, ['join', first.inviteUri, '--no-hook']));
   const cfg = JSON.parse(readFileSync(join(clientConfigDir(home), 'client.json')));
@@ -268,7 +268,7 @@ test('both join commands preserve private offsets across token rotations and res
   assert.equal(cfg.expectedEmailHash, hashEmailSha256(email));
   assert.equal(cfg.memberId, first.member.id);
   const different = await admin('', { name: 'Alice', email, usageSince: null });
-  await joinViaHook(different.inviteUri);
+  await runCli(home, origin, ['join', different.inviteUri, '--no-hook']);
   assert.equal(await total(different.member.id), 300);
   assert.equal(await total(first.member.id), 100);
 });
@@ -486,10 +486,8 @@ test('CLI and hook confirm binding before first hosted sync, preserve native cov
     assert.deepEqual(requests[2].body.buckets.map((b) => b.source).sort(), ['desktop', 'orca']);
     available = true;
   }
-  for (const hook of [false, true]) {
-    await check(hook, false);
-    await check(hook, true);
-  }
+  await check(false, false);
+  await check(false, true);
 
   // Verify `trust-hosted` CLI toggle persists cleanly to client.json.
   const toggleHome = profile(t);

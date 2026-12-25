@@ -10,7 +10,9 @@ export const MODEL_ENUM_MAP = Object.freeze({
   1557: 'Gemini Helium',
   1558: 'Gemini Helium',
   1559: 'Gemini Helium',
-  // Gemini 4 Neon (MODEL_PLACEHOLDER_M532..M537)
+  // Gemini 4 Neon (MODEL_PLACEHOLDER_M532..M537, plus BYOK Gemini API enums 1467 high / 1468 xhigh)
+  1467: 'Gemini 4 Neon',
+  1468: 'Gemini 4 Neon',
   1532: 'Gemini 4 Neon',
   1533: 'Gemini 4 Neon',
   1534: 'Gemini 4 Neon',
@@ -125,6 +127,63 @@ function decodeTimestampMs(buf) {
   }
 }
 
+const utf8Decoder = new TextDecoder();
+
+// Inspect repeated map<string, string> keys in `steps.metadata.f[9].8` without reading values or PII:
+// - Official Google OAuth steps carry key "sessionID" (no "responseId").
+// - BYOK Gemini API steps carry key "responseId" (no "sessionID"), even inside mixed OAuth+BYOK DBs.
+export function detectByokFromUsageBlob(buf) {
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf || []);
+  let offset = 0;
+  let hasResponseId = false;
+  let hasSessionId = false;
+
+  const readVarint = () => {
+    let value = 0n;
+    for (let shift = 0n; shift < 70n && offset < b.length; shift += 7n) {
+      const byte = b[offset++];
+      value |= BigInt(byte & 127) << shift;
+      if (byte < 128) return Number(value);
+    }
+    throw new Error('Incomplete protobuf varint');
+  };
+
+  try {
+    while (offset < b.length) {
+      const tag = readVarint();
+      const field = tag >>> 3;
+      const wire = tag & 7;
+      if (wire === 0) {
+        readVarint();
+      } else if (wire === 1) {
+        if (offset + 8 > b.length) return false;
+        offset += 8;
+      } else if (wire === 5) {
+        if (offset + 4 > b.length) return false;
+        offset += 4;
+      } else if (wire === 2) {
+        const len = readVarint();
+        if (len < 0 || offset + len > b.length) return false;
+        const slice = b.subarray(offset, offset + len);
+        offset += len;
+        if (field === 8 && slice.length > 0) {
+          const entry = decodePbFields(slice);
+          if (entry[1] instanceof Uint8Array && entry[1].length <= 32) {
+            const key = utf8Decoder.decode(entry[1]);
+            if (key === 'responseId') hasResponseId = true;
+            else if (key === 'sessionID') hasSessionId = true;
+          }
+        }
+      } else {
+        return false;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return hasResponseId && !hasSessionId;
+}
+
 export function parseStepUsageMetadata(metadata, { source = 'desktop', onUnreadable } = {}) {
   if (!metadata) return null;
   try {
@@ -145,9 +204,11 @@ export function parseStepUsageMetadata(metadata, { source = 'desktop', onUnreada
       null;
     if (!ts || ts <= 0) { onUnreadable?.(); return null; }
 
+    const isByok = detectByokFromUsageBlob(f[9]);
     return {
       ts,
-      source: normalizeUsageSource(source),
+      source: isByok ? 'byok' : normalizeUsageSource(source),
+      ...(isByok ? { isByok: true } : {}),
       model: resolveModelEnum(u[1]),
       input,
       output,

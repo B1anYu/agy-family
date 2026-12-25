@@ -549,6 +549,7 @@ function aggregatePoolBucketsInWindow({
       }
       dSet.add(b.device_id);
     }
+    if (b.source === 'byok') continue;
     if (poolKey !== null && classifyQuotaPoolForModel(normalizeModelName(b.model)) !== poolKey) {
       continue;
     }

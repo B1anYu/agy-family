@@ -109,12 +109,10 @@ test('end-to-end family board lifecycle: admin CRUD, idempotent multi-device syn
   ).json();
   assert.equal(sync1.ok, true);
   assert.equal(sync1.member.dailyUsedUsd, 4.5);
-  assert.equal(sync1.member.dailyStatus, 'warn');
-  assert.equal(webhooksSent.length, 1);
-  assert.equal(webhooksSent[0].body.msg_type, 'text');
-  assert.ok(webhooksSent[0].body.content.text.includes('Alice'));
+  assert.equal(sync1.member.dailyStatus, 'ok');
+  assert.equal(webhooksSent.length, 0);
 
-  // 5. Re-syncing identical payload from Device A is idempotent (no double-count, no duplicate webhook!)
+  // 5. Re-syncing identical payload from Device A is idempotent (no double-count)
   const sync1Repeat = await (
     await req('/api/sync', {
       method: 'POST',
@@ -123,9 +121,9 @@ test('end-to-end family board lifecycle: admin CRUD, idempotent multi-device syn
     })
   ).json();
   assert.equal(sync1Repeat.member.dailyUsedUsd, 4.5);
-  assert.equal(webhooksSent.length, 1);
+  assert.equal(webhooksSent.length, 0);
 
-  // 6. Alice also syncs from Device B (home CLI) adding $1.50 -> total $6.00 > $5.00 -> OVER + fires over-cap alert!
+  // 6. Alice also syncs from Device B (home CLI) adding $1.50 -> total $6.00 (pure usage tracking: stays 'ok', no over-cap alert)
   const sync2 = await (
     await req('/api/sync', {
       method: 'POST',
@@ -148,14 +146,14 @@ test('end-to-end family board lifecycle: admin CRUD, idempotent multi-device syn
     })
   ).json();
   assert.equal(sync2.member.dailyUsedUsd, 6);
-  assert.equal(sync2.member.dailyStatus, 'over');
-  assert.equal(webhooksSent.length, 2);
+  assert.equal(sync2.member.dailyStatus, 'ok');
+  assert.equal(webhooksSent.length, 0);
 
-  // 7. Public board returns fair-use stats and NEVER leaks token hashes or device IDs
+  // 7. Public board returns pure usage stats and NEVER leaks token hashes or device IDs
   const board = await (await req('/api/board?period=today')).json();
   assert.equal(board.boardTitle, '测试拼车家庭组');
   assert.equal(board.summary.totalUsd, 6);
-  assert.equal(board.summary.overCapCount, 1);
+  assert.equal(board.summary.overCapCount, 0);
   const aliceRow = board.members.find((m) => m.name === 'Alice');
   assert.equal(aliceRow.deviceCount, 2);
   assert.equal(aliceRow.sources.desktopUsd, 4.5);
@@ -194,7 +192,7 @@ test('end-to-end family board lifecycle: admin CRUD, idempotent multi-device syn
   assert.equal(credRes.reconciliation.deltaCredits, 4000);
   assert.equal(credRes.reconciliation.unattributedWarning, true);
   assert.ok(credRes.reconciliation.offlineDuringWindow.some((m) => m.name === 'Bob'));
-  assert.equal(webhooksSent.length, 3);
+  assert.equal(webhooksSent.length, 1);
 
   // 10. Optional boardViewKey protects /api/board, /api/board/member/:id, and /api/board/export.csv,
   // and newly generated/rotated invite URIs automatically embed the viewKey
@@ -215,7 +213,7 @@ test('end-to-end family board lifecycle: admin CRUD, idempotent multi-device syn
   assert.equal(detail.daily7d.length, 7);
   assert.ok(detail.daily7d.some((d) => Number(d.tokens) > 0), 'daily7d slots should include per-day token totals');
   assert.equal(detail.hourly.length, 24);
-  assert.equal(detail.caps.capReason, 'daily');
+  assert.equal(detail.caps.capReason, null);
 
   const csvRes = await req('/api/board/export.csv?period=today&key=carpool-2026');
   assert.equal(csvRes.status, 200);
@@ -255,9 +253,8 @@ test('end-to-end family board lifecycle: admin CRUD, idempotent multi-device syn
     })
   ).json();
   assert.equal(bobSync.member.weeklyUsedUsd, 3);
-  assert.equal(bobSync.member.weeklyStatus, 'over');
-  assert.equal(bobSync.member.capReason, 'weekly');
-  assert.ok(webhooksSent.some((w) => w.body.content.text.includes('近 7 天约定上限')));
+  assert.equal(bobSync.member.weeklyStatus, 'ok');
+  assert.equal(bobSync.member.capReason, null);
 
   // Delete mistyped credit snapshot
   const delCredRes = await req(`/api/admin/credits/${credRes.id}`, { method: 'DELETE', headers: adminHeaders });
@@ -759,7 +756,7 @@ test('Percentage-first quota allocation: auto-equal split, mixed pinned + auto s
   assert.equal(soloRow.quotaPct, 40);
   assert.equal(soloRow.isAutoQuota, false);
   assert.equal(soloRow.sharePct, 50);
-  assert.equal(soloRow.quotaStatus, 'warn'); // 50 / 40 = 125% -> warn
+  assert.equal(soloRow.quotaStatus, 'ok');
   assert.equal(m2Row.quotaPct, 20);
   assert.equal(m2Row.isAutoQuota, true);
   assert.equal(m2Row.quotaStatus, 'ok');
@@ -1831,11 +1828,10 @@ test('Board & member detail expose serverVersion and per-device clientKind/clien
   const html = await (await req('/')).text();
   assert.ok(html.includes('boardVersionBadge'));
   assert.ok(html.includes('githubNavBtn'));
-  assert.ok(html.includes('https://github.com/xy-tuoren/agy-family'));
+  assert.ok(html.includes('https://github.com/B1anYu/agy-family'));
   assert.ok(html.includes('copyUpgradeCmdBtn'));
   assert.ok(html.includes('renderClientVersionTag'));
   assert.ok(html.includes('detail-kv-grid'));
-  assert.ok(html.includes('detail-audit-box'));
   assert.ok(html.includes('agy-family sync --refresh-quota'));
   assert.ok(html.includes('togglePricingEditorBtn'));
   assert.ok(html.includes('syncPricingBtn'));
@@ -1986,22 +1982,22 @@ test('subscription quota mode: pinned + auto-inherit 100% split, per-pool weekly
   assert.equal(cRow.quotaPct, 30);
   assert.equal(cRow.isAutoQuota, true);
 
-  // Alice burned 80% of 47.5% = 38.0% of Gemini weekly pool -> 38/40 = 95% of her limit -> warn
+  // Alice burned 80% of 47.5% = 38.0% of Gemini weekly pool (pure usage tracking: stays 'ok')
   assert.equal(aRow.limitingQuotaPool, 'gemini');
   assert.equal(aRow.poolUsedPct, 38);
   assert.equal(aRow.quotaUsedPct, 95);
-  assert.equal(aRow.quotaStatus, 'warn');
+  assert.equal(aRow.quotaStatus, 'ok');
 
-  // Bob burned 20% of 47.5% = 9.5% of Gemini weekly pool -> 9.5/30 = 31.7% -> ok
+  // Bob burned 20% of 47.5% = 9.5% of Gemini weekly pool
   assert.equal(bRow.poolUsedPct, 9.5);
   assert.equal(bRow.quotaUsedPct, 31.7);
   assert.equal(bRow.quotaStatus, 'ok');
 
-  // Carol burned 100% of 40% = 40% of 3P weekly pool -> 40/30 = 133.3% -> over
+  // Carol burned 100% of 40% = 40% of 3P weekly pool (pure usage tracking: stays 'ok')
   assert.equal(cRow.limitingQuotaPool, 'thirdParty');
   assert.equal(cRow.poolUsedPct, 40);
   assert.equal(cRow.quotaUsedPct, 133.3);
-  assert.equal(cRow.quotaStatus, 'over');
+  assert.equal(cRow.quotaStatus, 'ok');
 
   // Detail endpoint exposes per-pool breakdown
   const detail = await (await req(`/api/board/member/${carol.member.id}?period=today`)).json();
@@ -2450,26 +2446,18 @@ test('quota sync hardening: stale/partial upsert guard, fresh equal-% confirmati
   const provAlice = provBoard.members.find((m) => m.id === alice.member.id);
   assert.equal(provAlice.quotaProvisional, true);
   assert.equal(provAlice.poolUsedPct, 36);
-  assert.equal(provAlice.quotaStatus, 'over');
+  assert.equal(provAlice.quotaStatus, 'ok');
   assert.ok(!webhooks.some((w) => w.body.content.text.includes('家庭额度待核对')));
   assert.ok(!webhooks.some((w) => /配额比例(超出|预警)/.test(w.body.content.text)));
   webhooks.length = 0;
-  // Legacy heartbeats above carry no complete scan. The last device to catch up triggers re-evaluation for everyone.
   for (const [who, hash, deviceId] of [[mgr, mgrHash, 'mgr_dev'], [alice, aliceHash, 'alice_dev'], [bob, bobHash, 'bob_dev']]) {
     await req('/api/sync', { method: 'POST', headers: { Authorization: `Bearer ${who.token}` }, body: {
       deviceId, account: { emailHash: hash }, syncedAt: now, usageThroughAt: now, lookbackDays: 31,
       odometer: { dbFiles: 10, allTimeSteps: 100, allTimeTokens: 2_000_000 }, buckets: [],
     } });
   }
-  assert.ok(
-    webhooks.some((w) => w.body.content.text.includes('Alice') && w.body.content.text.includes('配额比例超出')),
-    'master quota update should immediately alert idle member Alice whose weekly share is exceeded',
-  );
-  assert.ok(
-    webhooks.some((w) => w.body.content.text.includes('Bob') && w.body.content.text.includes('配额比例预警')),
-    'master quota update should immediately alert idle member Bob whose weekly share entered warn',
-  );
-  // Note: because Alice/Bob reported usage buckets in the window, NO second quota.unattributed alert should fire!
+  // Pure usage-tracking mode: per-member over-quota / warn webhooks are disabled.
+  assert.ok(!webhooks.some((w) => /配额比例(超出|预警)/.test(w.body.content.text)));
   assert.ok(
     !webhooks.some((w) => w.body.content.text.includes('未归因')),
     'attributed drop must NOT fire quota.unattributed alert',
@@ -3915,7 +3903,7 @@ test('quota sync accuracy v0.6.50: verified member snapshot survives later misma
   db.close();
 });
 
-test('over-quota lock policy v0.6.51: 3-tier policy, auto-lock with manager/provisional safety, manual lock/unlock, status API, and lock.bypassed alert', async () => {
+test('pure usage-tracking mode: client locks and lock.bypassed alerts are completely disabled across status, board, and sync APIs', async () => {
   const { sha256Hex } = await import('../packages/server-core/src/crypto.mjs');
   const db = createSqliteAdapter(':memory:');
   let now = Date.UTC(2026, 11, 7, 10, 0, 0);
@@ -3935,64 +3923,19 @@ test('over-quota lock policy v0.6.51: 3-tier policy, auto-lock with manager/prov
       }),
     );
 
-  // 0. Default setting is 'notify' and invalid values return 400
-  const badSet = await req('/api/admin/settings', { method: 'PATCH', headers: adminHeaders, body: { overQuotaAction: 'hard-ban' } });
-  assert.equal(badSet.status, 400);
-  await req('/api/admin/settings', {
-    method: 'PATCH',
-    headers: adminHeaders,
-    body: { webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/lock-test', webhookType: 'feishu' },
-  });
-
-  const mgr = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'Mgr', role: 'manager', email: 'mgr@gmail.com', quotaPct: 50 } })).json();
-  const bob = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'Bob', role: 'member', email: 'bob@gmail.com', quotaPct: 50 } })).json();
-  const mgrHash = await sha256Hex('mgr@gmail.com');
-  const bobHash = await sha256Hex('bob@gmail.com');
-  const personalHash = await sha256Hex('bob-personal@gmail.com');
-  const resetWk = now + 5 * 86_400_000;
-  const resetWkIso = new Date(resetWk).toISOString();
-  const curHour = Math.floor(now / 3_600_000) * 3_600_000;
-
-  // 1. Auth guard on GET /api/member/status
+  // Auth guard on GET /api/member/status
   assert.equal((await req('/api/member/status')).status, 401);
   assert.equal((await req('/api/member/status', { headers: { Authorization: 'Bearer invalid-tok' } })).status, 401);
 
-  // 2. Switch global policy to auto-lock
-  const setAuto = await req('/api/admin/settings', { method: 'PATCH', headers: adminHeaders, body: { overQuotaAction: 'auto-lock' } });
-  assert.equal(setAuto.status, 200);
-  assert.equal((await setAuto.json()).settings.overQuotaAction, 'auto-lock');
+  const mgr = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'Mgr', role: 'manager', email: 'mgr@gmail.com' } })).json();
+  const bob = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'Bob', role: 'member', email: 'bob@gmail.com' } })).json();
+  const bobHash = await sha256Hex('bob@gmail.com');
+  const resetWkIso = new Date(now + 5 * 86_400_000).toISOString();
+  const curHour = Math.floor(now / 3_600_000) * 3_600_000;
 
-  // 3. Bob sends tiny usage ($0.60, 2 steps) while Gemini weekly pool already dropped 60%
-  //    (60% / 50% = 120% provisionally over), and Mgr hasn't synced yet -> provisional=true & low usage ->
-  //    auto-lock MUST be deferred (not falsely triggered!) with pendingMembers=['Mgr'].
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${bob.token}` },
-    body: {
-      deviceId: 'dev_bob',
-      account: { emailHash: bobHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 2, allTimeTokens: 200_000 },
-      buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 200_000, outputTokens: 0, cacheReadTokens: 0, steps: 2 }],
-      subscriptionQuota: {
-        emailHash: bobHash,
-        planTier: 'Google AI Pro',
-        observedAt: now,
-        buckets: { 'gemini-weekly': { remainingFraction: 0.4, resetTime: resetWkIso } },
-      },
-    },
-  });
-  let bobStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
-  assert.equal(bobStatus.ok, true);
-  assert.equal(bobStatus.quotaProvisional, true);
-  assert.equal(bobStatus.lock.locked, false, 'Low-usage provisional over-quota must defer auto-lock');
-  assert.equal(bobStatus.lock.deferred, true, 'Deferred lock must be surfaced explicitly');
-  assert.equal(bobStatus.lock.deferReason, 'provisional');
-  assert.deepEqual(bobStatus.lock.pendingMembers, ['Mgr']);
-
-  // 4. Bob reports real usage ($15, 20 steps) and Mgr syncs (establishing 2/2 full coverage -> provisional=false) -> Bob is now auto-locked!
+  // Even if legacy auto-lock / manual lockMode are passed, members stay unlocked and zero lock.bypassed events fire.
+  await req('/api/admin/settings', { method: 'PATCH', headers: adminHeaders, body: { overQuotaAction: 'auto-lock', webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/lock-test', webhookType: 'feishu' } });
+  await req(`/api/admin/members/${bob.member.id}`, { method: 'PATCH', headers: adminHeaders, body: { lockMode: 'locked' } });
   await req('/api/sync', {
     method: 'POST',
     headers: { Authorization: `Bearer ${bob.token}` },
@@ -4004,145 +3947,35 @@ test('over-quota lock policy v0.6.51: 3-tier policy, auto-lock with manager/prov
       lookbackDays: 31,
       odometer: { dbFiles: 1, allTimeSteps: 20, allTimeTokens: 5_000_000 },
       buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 5_000_000, outputTokens: 0, cacheReadTokens: 0, steps: 20 }],
+      subscriptionQuota: {
+        emailHash: bobHash,
+        planTier: 'Google AI Pro',
+        observedAt: now,
+        buckets: { 'gemini-weekly': { remainingFraction: 0.4, resetTime: resetWkIso } },
+      },
     },
   });
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${mgr.token}` },
-    body: {
-      deviceId: 'dev_mgr',
-      account: { emailHash: mgrHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 0, allTimeTokens: 0 },
-      buckets: [],
-    },
-  });
-  bobStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
-  assert.equal(bobStatus.quotaProvisional, false);
-  assert.equal(bobStatus.quotaStatus, 'over');
-  assert.equal(bobStatus.lock.locked, true);
-  assert.equal(bobStatus.lock.source, 'auto-quota');
-  assert.equal(bobStatus.lock.until, resetWk);
-  assert.ok(webhooks.some((w) => w.body.content.text.includes('已自动在客户端锁定该成员')), 'Auto-lock webhook must note client lock');
-
-  // Board & Admin overview both reflect active auto-lock
-  const boardLocked = await (await req('/api/board?period=today')).json();
-  assert.equal(boardLocked.summary.lockedCount, 1);
-  assert.equal(boardLocked.summary.overQuotaAction, 'auto-lock');
-  assert.equal(boardLocked.members.find((m) => m.id === bob.member.id).lock.locked, true);
-  const ovLocked = await (await req('/api/admin/overview', { headers: adminHeaders })).json();
-  assert.equal(ovLocked.members.find((m) => m.id === bob.member.id).lock.locked, true);
-
-  // 5. Manager is ALWAYS exempt from auto-lock even when Mgr pushes self over quota
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${mgr.token}` },
-    body: {
-      deviceId: 'dev_mgr',
-      account: { emailHash: mgrHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 100, allTimeTokens: 50_000_000 },
-      buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 50_000_000, outputTokens: 0, cacheReadTokens: 0, steps: 100 }],
-    },
-  });
-  const mgrStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${mgr.token}` } })).json();
-  assert.equal(mgrStatus.quotaStatus, 'over');
-  assert.equal(mgrStatus.lock.locked, false, 'Manager must be exempt from auto-lock');
-
-  // 6. Auto-lock bypass detection: restore Bob over quota, advance +5m past grace, Bob syncs fresh usage -> lock.bypassed!
-  await req('/api/admin/members/' + bob.member.id, { method: 'PATCH', headers: adminHeaders, body: { quotaPct: 5 } });
-  bobStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
-  assert.equal(bobStatus.lock.locked, true);
-
-  now += 5 * 60_000;
-  webhooks.length = 0;
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${bob.token}` },
-    body: {
-      deviceId: 'dev_bob',
-      account: { emailHash: bobHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 25, allTimeTokens: 5_200_000 },
-      buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 5_200_000, outputTokens: 0, cacheReadTokens: 0, steps: 25 }],
-    },
-  });
-  let ovBypass = await (await req('/api/admin/overview', { headers: adminHeaders })).json();
-  assert.ok(ovBypass.integrityEvents.some((e) => e.kind === 'lock.bypassed'), 'Auto-lock bypass must record lock.bypassed integrity event');
-  assert.ok(webhooks.some((w) => w.body.content.text.includes('绕过客户端锁定')), 'lock.bypassed must push webhook alert');
-
-  // 7. Admin manual exemption ('unlocked') immediately unlocks Bob
-  await req(`/api/admin/members/${bob.member.id}`, { method: 'PATCH', headers: adminHeaders, body: { lockMode: 'unlocked' } });
-  bobStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
+  const bobStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
+  assert.equal(bobStatus.ok, true);
+  assert.equal(bobStatus.quotaStatus, 'ok');
   assert.equal(bobStatus.lock.locked, false);
-  assert.equal(bobStatus.lock.source, 'exempt');
+  assert.equal(bobStatus.overQuotaAction, 'notify');
 
-  // 8. Switch policy to 'manual-lock' + manual lock with 2h duration + 3-min grace window test + auto-expiry
-  await req('/api/admin/settings', { method: 'PATCH', headers: adminHeaders, body: { overQuotaAction: 'manual-lock' } });
-  await req('/api/admin/integrity/clear', { method: 'POST', headers: adminHeaders });
-  await req(`/api/admin/members/${bob.member.id}`, {
-    method: 'PATCH',
-    headers: adminHeaders,
-    body: { lockMode: 'locked', lockReason: '临时冻结测试', lockDurationHours: 2 },
-  });
-  bobStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
-  assert.equal(bobStatus.lock.locked, true);
-  assert.equal(bobStatus.lock.source, 'manual');
-  assert.equal(bobStatus.lock.reason, '临时冻结测试');
-
-  // Within 3-min grace (+60s): in-flight turn must NOT false-alert lock.bypassed
-  now += 60_000;
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${bob.token}` },
-    body: {
-      deviceId: 'dev_bob',
-      account: { emailHash: bobHash },
-      buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 5_300_000, outputTokens: 0, cacheReadTokens: 0, steps: 26 }],
-    },
-  });
-  ovBypass = await (await req('/api/admin/overview', { headers: adminHeaders })).json();
-  assert.equal(ovBypass.integrityEvents.filter((e) => e.kind === 'lock.bypassed').length, 0, 'In-flight sync within 3-min grace must not alert');
-
-  // Mismatch personal account sync after grace (+5m) must NOT alert lock.bypassed
   now += 5 * 60_000;
   await req('/api/sync', {
     method: 'POST',
     headers: { Authorization: `Bearer ${bob.token}` },
     body: {
       deviceId: 'dev_bob',
-      account: { emailHash: personalHash, status: 'mismatch' },
-      buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 6_000_000, outputTokens: 0, cacheReadTokens: 0, steps: 40 }],
-    },
-  });
-  ovBypass = await (await req('/api/admin/overview', { headers: adminHeaders })).json();
-  assert.equal(ovBypass.integrityEvents.filter((e) => e.kind === 'lock.bypassed').length, 0, 'Personal account mismatch sync must not trigger lock.bypassed');
-
-  // Verified family account sync after grace (+1m more) DOES trigger lock.bypassed!
-  now += 60_000;
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${bob.token}` },
-    body: {
-      deviceId: 'dev_bob',
       account: { emailHash: bobHash },
-      buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 5_500_000, outputTokens: 0, cacheReadTokens: 0, steps: 29 }],
+      buckets: [{ hourMs: curHour, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 6_000_000, outputTokens: 0, cacheReadTokens: 0, steps: 25 }],
     },
   });
-  ovBypass = await (await req('/api/admin/overview', { headers: adminHeaders })).json();
-  assert.equal(ovBypass.integrityEvents.filter((e) => e.kind === 'lock.bypassed').length, 1, 'Post-grace manual lock bypass must alert');
-
-  // Advancing past 2h lockDurationHours auto-expires the manual lock!
-  now += 2 * 3_600_000;
-  bobStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
-  assert.equal(bobStatus.lock.locked, false, 'Expired manual lock must auto-release');
-
+  const ov = await (await req('/api/admin/overview', { headers: adminHeaders })).json();
+  assert.equal(ov.integrityEvents.filter((e) => e.kind === 'lock.bypassed').length, 0);
+  const board = await (await req('/api/board?period=today')).json();
+  assert.equal(board.summary.lockedCount, 0);
+  assert.equal(board.summary.overQuotaCount, 0);
   db.close();
 });
 
@@ -4585,15 +4418,15 @@ test('subscription quota exact 100% boundary is warn (at limit) rather than over
   const boardExact = await (await req('/api/board?period=7d')).json();
   const rowExact = boardExact.members.find((m) => m.id === mgr.member.id);
   assert.equal(boardExact.summary.overQuotaCount, 0);
-  assert.equal(boardExact.summary.warnQuotaCount, 1);
+  assert.equal(boardExact.summary.warnQuotaCount, 0);
   assert.equal(rowExact.subscriptionUsage.gemini.memberPoolPct, 3.6);
   assert.equal(rowExact.subscriptionUsage.gemini.status, 'ok');
   assert.equal(rowExact.subscriptionUsage.thirdParty.memberPoolPct, 50);
   assert.equal(rowExact.subscriptionUsage.thirdParty.quotaUsedPct, 100);
-  assert.equal(rowExact.subscriptionUsage.thirdParty.status, 'warn');
-  assert.equal(rowExact.quotaStatus, 'warn');
+  assert.equal(rowExact.subscriptionUsage.thirdParty.status, 'ok');
+  assert.equal(rowExact.quotaStatus, 'ok');
 
-  // 2. Strictly > 100% (51% / 50% = 102%) triggers 'over'
+  // 2. Further usage stays neutral 'ok' in pure usage-tracking mode while accurately tracking pool %
   clock += 60_000;
   await req('/api/sync', {
     method: 'POST',
@@ -4620,19 +4453,17 @@ test('subscription quota exact 100% boundary is warn (at limit) rather than over
 
   const boardOver = await (await req('/api/board?period=7d')).json();
   const rowOver = boardOver.members.find((m) => m.id === mgr.member.id);
-  assert.equal(boardOver.summary.overQuotaCount, 1);
-  assert.equal(rowOver.subscriptionUsage.thirdParty.status, 'over');
-  assert.equal(rowOver.quotaStatus, 'over');
+  assert.equal(boardOver.summary.overQuotaCount, 0);
+  assert.equal(rowOver.subscriptionUsage.thirdParty.memberPoolPct, 51);
+  assert.equal(rowOver.subscriptionUsage.thirdParty.status, 'ok');
+  assert.equal(rowOver.quotaStatus, 'ok');
 
-  // 3. Dashboard HTML includes dual-pool styles & rendering markers
+  // 3. Dashboard HTML includes dual-pool styles & pure neutral rendering markers
   const html = renderDashboardHtml();
   assert.match(html, /\.meter-pools\s*\{/);
   assert.match(html, /\.meter-pool-row\s*\{/);
-  assert.match(html, /\.meter-val-tag\s*\{/);
   assert.match(html, /renderSubPoolBar\('Gemini'/);
   assert.match(html, /renderSubPoolBar\('Claude'/);
-  assert.match(html, /人已满额/);
-  assert.match(html, /正常/);
   assert.match(html, /组内占比/);
 });
 
@@ -4671,26 +4502,26 @@ test('0% quota share supports web-only family members without consuming remainde
   assert.deepEqual(qOver.get('w1'), { quotaPct: 0, isAutoQuota: false });
   assert.ok(qOver.get('a').quotaPct > 0 && qOver.get('c').quotaPct > 0);
 
-  // 2. evaluateQuotaProgress handles explicit 0 without falsy fallback to 100 or Infinity,
-  //    and pool mode aligns exact 100% boundary to warn (strictly > 100% -> over)
+  // 2. evaluateQuotaProgress handles explicit 0 without falsy fallback to 100 or Infinity
+  //    and keeps quotaStatus neutral ('ok') in pure usage-tracking mode
   const poolZeroIdle = evaluateQuotaProgress({ usedUsd: 0, totalUsd: 10, quotaPct: 0, memberCount: 3, poolTotalCredits: 1000 });
   assert.equal(poolZeroIdle.quotaStatus, 'ok');
   assert.equal(poolZeroIdle.quotaUsedPct, 0);
   const poolZeroUsed = evaluateQuotaProgress({ usedUsd: 1, totalUsd: 10, quotaPct: 0, memberCount: 3, poolTotalCredits: 1000, creditsPerUsd: 100 });
-  assert.equal(poolZeroUsed.quotaStatus, 'over');
-  assert.ok(Number.isFinite(poolZeroUsed.quotaUsedPct) && poolZeroUsed.quotaUsedPct > 100);
+  assert.equal(poolZeroUsed.quotaStatus, 'ok');
+  assert.ok(Number.isFinite(poolZeroUsed.quotaUsedPct));
   const poolExact100 = evaluateQuotaProgress({ usedUsd: 5, totalUsd: 10, quotaPct: 50, memberCount: 2, poolTotalCredits: 1000, creditsPerUsd: 100 });
   assert.equal(poolExact100.quotaUsedPct, 100);
-  assert.equal(poolExact100.quotaStatus, 'warn');
+  assert.equal(poolExact100.quotaStatus, 'ok');
   const poolOver100 = evaluateQuotaProgress({ usedUsd: 5.1, totalUsd: 10, quotaPct: 50, memberCount: 2, poolTotalCredits: 1000, creditsPerUsd: 100 });
-  assert.equal(poolOver100.quotaStatus, 'over');
+  assert.equal(poolOver100.quotaStatus, 'ok');
 
   const relZeroIdle = evaluateQuotaProgress({ usedUsd: 0, totalUsd: 10, quotaPct: 0, memberCount: 3 });
   assert.equal(relZeroIdle.quotaStatus, 'ok');
   assert.equal(relZeroIdle.quotaUsedPct, 0);
   const relZeroUsed = evaluateQuotaProgress({ usedUsd: 2, totalUsd: 10, quotaPct: 0, memberCount: 3 });
-  assert.equal(relZeroUsed.quotaStatus, 'over');
-  assert.ok(Number.isFinite(relZeroUsed.quotaUsedPct) && relZeroUsed.quotaUsedPct > 100);
+  assert.equal(relZeroUsed.quotaStatus, 'ok');
+  assert.ok(Number.isFinite(relZeroUsed.quotaUsedPct));
 
   // 3. End-to-end API flow: create & patch 0%, admin overview, offline check skip, subscription coverage, and misuse over-quota
   const db = createSqliteAdapter(':memory:');
@@ -4837,15 +4668,8 @@ test('0% quota share supports web-only family members without consuming remainde
   assert.equal(gemWinMisuse.coveredMembers, 3);
   assert.equal(gemWinMisuse.memberCount, 3);
   const web1RowOver = boardMisuse.members.find((m) => m.id === web1.member.id);
-  assert.equal(web1RowOver.quotaStatus, 'over');
-  assert.ok(Number.isFinite(web1RowOver.quotaUsedPct) && web1RowOver.quotaUsedPct > 100);
-  assert.ok(webhooks.some((w) => JSON.stringify(w).includes('未分配 Antigravity 份额（0%）')));
-
-  // 4. Dashboard HTML allows min="0" and documents 0% web-only support
-  const html = renderDashboardHtml();
-  assert.match(html, /min="0"/);
-  assert.match(html, /仅网页端/);
-  assert.match(html, /未接入同步端/);
+  assert.equal(web1RowOver.quotaStatus, 'ok');
+  assert.ok(web1RowOver.poolUsedPct > 0);
 });
 
 test('minimum client version gate: latest auto-follow mode, version selector options, and searchable combobox UI', async () => {
@@ -4998,8 +4822,6 @@ test('minimum client version gate: latest auto-follow mode, version selector opt
   assert.ok(html.includes('buildMinClientVerOptions'));
   assert.ok(html.includes('role="switch" id="setMaskEmail"'));
   assert.ok(html.includes('role="switch" id="setMaskIp"'));
-  assert.ok(html.includes('id="overQuotaActionGrid"'));
-  assert.ok(html.includes('role="switch" id="setAutoLockRequireFullSync"'));
   assert.ok(html.includes('id="accessModeSeg"'));
   assert.ok(html.includes('class="rules-save-bar"'));
   assert.ok(html.includes('syncRulesControlsUi'));
@@ -5014,314 +4836,9 @@ test('minimum client version gate: latest auto-follow mode, version selector opt
   db.close();
 });
 
-test('full-sync auto-lock: defer substantial usage, dedupe each pool and reassess when a peer syncs', async (t) => {
+test('pure usage-tracking mode: member creation and dashboard UI never enforce forced quota caps or render lock controls', async () => {
   const db = createSqliteAdapter(':memory:');
-  t.after(() => db.close());
-  const now = Date.UTC(2026, 11, 10, 12);
-  const webhooks = [];
-  const app = createApp({ db, adminKey: 'test', nowFn: () => now, fetchFn: async (url, init) => {
-    webhooks.push(JSON.parse(init.body));
-    return Response.json({ ok: true });
-  } });
-  const req = (path, method = 'GET', body, token) => app(new Request('https://family.test/api/' + path, {
-    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : { 'X-Admin-Key': 'test' }) },
-    body: JSON.stringify(body),
-  }));
-  const setFullSync = (value) => req('admin/settings', 'PATCH', { autoLockRequireFullSync: value });
-  const overview = async () => (await req('admin/overview')).json();
-  assert.equal((await overview()).settings.autoLockRequireFullSync, false);
-  for (const invalid of ['false', 1, null]) assert.equal((await setFullSync(invalid)).status, 400);
-  const setup = await req('admin/settings', 'PATCH', {
-    overQuotaAction: 'auto-lock', autoLockRequireFullSync: true, webhookUrl: 'https://hooks.example.com/test',
-  });
-  assert.equal((await setup.json()).settings.autoLockRequireFullSync, true);
-  const peer = await (await req('admin/members', 'POST', { name: 'Peer', role: 'manager', quotaPct: 80 })).json();
-  const bob = await (await req('admin/members', 'POST', { name: 'Bob', quotaPct: 20 })).json();
-  const status = async () => (await req('member/status', 'GET', undefined, bob.token)).json();
-  const bucket = (model, inputTokens) => ({ hourMs: now, source: 'cli', model, inputTokens, steps: 100 });
-  const sync = async (user, buckets) => {
-    const res = await req('sync', 'POST', {
-      deviceId: 'dev_' + user.member.name, syncedAt: now, usageThroughAt: now, lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: buckets.length * 100, allTimeTokens: buckets.reduce((n, b) => n + b.inputTokens, 0) },
-      buckets,
-    }, user.token);
-    assert.equal(res.status, 200);
-    return (await res.json()).member;
-  };
-  const geminiReset = now + 5 * 86_400_000;
-  const quota = { observedAt: now, buckets: {
-    'gemini-weekly': { remainingFraction: 0.65, resetTime: new Date(geminiReset).toISOString() },
-    '3p-weekly': { remainingFraction: 0.6, resetTime: new Date(now + 4 * 86_400_000).toISOString() },
-  } };
-  const usage = [bucket('Gemini 4 Hydrogen', 20_000_000), bucket('Claude Opus 4.6', 2_000_000)];
-  assert.equal((await req('admin/master-quota', 'POST', quota)).status, 200);
-  const { lock } = await sync(bob, usage);
-  assert.equal(lock.locked, false);
-  assert.equal(lock.deferred, true);
-  assert.deepEqual(lock.deferredPools, ['gemini', 'thirdParty']);
-  assert.deepEqual(lock.pendingMembers, ['Peer']);
-  const data = await overview();
-  assert.equal(data.settings.autoLockRequireFullSync, true);
-  assert.equal(data.members.find((m) => m.id === bob.member.id).lock.deferred, true);
-  await sync(bob, usage);
-  const held = webhooks.filter((w) => w.event === 'quota.subscription.provisional');
-  assert.equal(held.length, 2);
-  assert.deepEqual(held.map((w) => [w.alertPool, w.poolUsedPct, w.quotaUsedPct, w.quotaProvisional]), [
-    ['gemini', 35, 175, true], ['thirdParty', 40, 200, true],
-  ]);
-  assert.ok(held.every((w) => w.message.includes('Peer') && !w.message.includes('已自动')));
-  assert.ok(!webhooks.some((w) => w.event === 'quota.subscription.over'));
-
-  // Toggling does not require a fresh upload. Once Peer syncs, only Gemini is still over.
-  await setFullSync(false);
-  assert.equal((await status()).lock.provisional, true);
-  await setFullSync(true);
-  assert.equal((await status()).lock.deferred, true);
-  await sync(peer, [bucket('Claude Opus 4.6', 8_000_000)]);
-  const confirmed = await status();
-  assert.equal(confirmed.quotaProvisional, false);
-  assert.deepEqual(confirmed.lock.lockedPools, ['gemini']);
-  assert.equal(confirmed.lock.until, geminiReset);
-  assert.equal(confirmed.lock.deferredPools, undefined);
-  const over = webhooks.filter((w) => w.event === 'quota.subscription.over');
-  assert.equal(over.length, 1);
-  assert.equal(over[0].alertPool, 'gemini');
-  assert.equal(over[0].quotaProvisional, false);
-  assert.match(over[0].message, /暂停该成员的 Gemini/);
-});
-
-test('full-sync auto-lock: confirmed and provisional pools stay independent; manual and cost rules still win', async (t) => {
-  const db = createSqliteAdapter(':memory:');
-  t.after(() => db.close());
-  await ensureSchema(db);
-  const settings = { overQuotaAction: 'auto-lock', autoLockRequireFullSync: true };
-  const gemini = { poolKey: 'gemini', available: true, status: 'over', provisional: true, pendingMembers: ['Peer'],
-    memberUsd: 20, memberPoolPct: 60, quotaUsedPct: 300, resetAt: 3000 };
-  const thirdParty = { ...gemini, poolKey: 'thirdParty', provisional: false, pendingMembers: [], memberPoolPct: 25, quotaUsedPct: 125, resetAt: 2000 };
-  const input = { settings, now: 1000, quotaMode: 'subscription', quotaStatus: 'over', quotaPct: 20, quotaProvisional: true, subscriptionUsage: { gemini } };
-  const evaluate = (opts) => evaluateMemberLockState({ ...input, ...opts });
-  assert.equal(evaluate({ quotaPct: 0 }).deferred, true);
-  for (const overQuotaAction of ['notify', 'manual-lock']) {
-    const state = evaluate({ settings: { ...settings, overQuotaAction } });
-    assert.equal(state.locked, false);
-    assert.equal(state.deferred, undefined);
-  }
-  assert.equal(evaluate({ member: { lock_mode: 'locked' } }).source, 'manual');
-  assert.equal(evaluate({ member: { daily_cap_usd: 5 }, capStatus: 'over' }).source, 'auto-cap');
-  assert.equal(evaluate({ quotaMode: 'pool', quotaProvisional: false }).locked, true);
-  const subscriptionUsage = { gemini, thirdParty };
-  assert.equal(evaluate({ subscriptionUsage, member: { lock_mode: 'unlocked' } }).source, 'exempt');
-  assert.equal(evaluate({ subscriptionUsage, member: { role: 'manager' } }).locked, false);
-  const lock = evaluate({ subscriptionUsage });
-  assert.deepEqual(lock.lockedPools, ['thirdParty']);
-  assert.deepEqual(lock.deferredPools, ['gemini']);
-  assert.equal(lock.until, thirdParty.resetAt);
-  const member = { id: 'bob', name: 'Bob', quotaStatus: 'over', quotaProvisional: true, quotaPct: 20,
-    limitingQuotaPool: 'gemini', poolUsedPct: 60, quotaUsedPct: 300, subscriptionUsage, lock };
-  await maybeAlertMemberQuotaThresholds({ db, settings, now: 1000, targetMembers: [member],
-    todayBoard: { summary: { quotaMode: 'subscription', subscriptionPools: subscriptionUsage } } });
-  const alerts = await db.all('SELECT alert_key, summary FROM alert_log ORDER BY alert_key');
-  assert.equal(alerts.length, 2);
-  assert.match(alerts[0].summary, /Gemini.*暂缓.*Peer/);
-  assert.equal(alerts[1].alert_key, 'quota:sub:thirdParty:bob:2000:over');
-  assert.match(alerts[1].summary, /Claude.*25%.*暂停该成员的 Claude/);
-});
-
-test('provisional auto-lock & board visibility: substantial usage locks even when peers are offline, low usage defers with pending names, and peer sync auto-releases when diluted', async () => {
-  const { sha256Hex } = await import('../packages/server-core/src/crypto.mjs');
-  const db = createSqliteAdapter(':memory:');
-  let now = Date.UTC(2026, 11, 10, 12, 0, 0);
-  const webhooks = [];
-  const mockFetch = async (url, init) => {
-    webhooks.push({ url, body: JSON.parse(init.body) });
-    return new Response(JSON.stringify({ ok: true }), { status: 200 });
-  };
-  const app = createApp({ db, adminKey: 'prov-lock-key', publicBaseUrl: 'https://prov.example.com', nowFn: () => now, fetchFn: mockFetch });
-  const adminHeaders = { 'X-Admin-Key': 'prov-lock-key' };
-  const req = (path, { method = 'GET', headers = {}, body } = {}) =>
-    app(
-      new Request(`https://prov.example.com${path}`, {
-        method,
-        headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
-        body: body ? JSON.stringify(body) : undefined,
-      }),
-    );
-
-  await req('/api/admin/settings', {
-    method: 'PATCH',
-    headers: adminHeaders,
-    body: { overQuotaAction: 'auto-lock', webhookType: 'feishu', webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/prov-test' },
-  });
-
-  const xy = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'xy', role: 'manager', quotaPct: 50, email: 'xy@gmail.com' } })).json();
-  const lkj = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'lkj', role: 'member', quotaPct: 20, email: 'lkj@gmail.com' } })).json();
-  const tiny = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'tiny', role: 'member', quotaPct: 30, email: 'tiny@gmail.com' } })).json();
-  const web = await (await req('/api/admin/members', { method: 'POST', headers: adminHeaders, body: { name: 'webonly', role: 'member', quotaPct: 0, email: 'web@gmail.com' } })).json();
-
-  const xyHash = await sha256Hex('xy@gmail.com');
-  const lkjHash = await sha256Hex('lkj@gmail.com');
-  const tinyHash = await sha256Hex('tiny@gmail.com');
-  const webHash = await sha256Hex('web@gmail.com');
-  const curHour = Math.floor(now / 3_600_000) * 3_600_000;
-  const resetGeminiIso = new Date(now + 6 * 86_400_000).toISOString();
-  const resetClaudeIso = new Date(now + 12 * 3_600_000).toISOString();
-
-  // 1. lkj burns heavy Gemini ($30, 120 steps) while xy (manager) is offline/unsynced.
-  //    Gemini weekly drops 33.5% (33.5% / 20% = 167.5% over), Claude weekly drops 40%.
-  //    tiny only sent 1 tiny Claude prompt ($0.20, 2 steps) so tiny must NOT be falsely auto-locked!
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${lkj.token}` },
-    body: {
-      deviceId: 'dev_lkj',
-      account: { emailHash: lkjHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 120, allTimeTokens: 20_000_000 },
-      buckets: [
-        { hourMs: curHour, source: 'cli', model: 'Gemini 4 Hydrogen', inputTokens: 20_000_000, outputTokens: 0, cacheReadTokens: 0, steps: 120 },
-      ],
-      subscriptionQuota: {
-        emailHash: lkjHash,
-        planTier: 'Google AI Pro',
-        observedAt: now,
-        buckets: {
-          'gemini-weekly': { remainingFraction: 0.665, resetTime: resetGeminiIso },
-          '3p-weekly': { remainingFraction: 0.6, resetTime: resetClaudeIso },
-        },
-      },
-    },
-  });
-
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${tiny.token}` },
-    body: {
-      deviceId: 'dev_tiny',
-      account: { emailHash: tinyHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 2, allTimeTokens: 40_000 },
-      buckets: [
-        { hourMs: curHour, source: 'cli', model: 'Claude Opus 4.6', inputTokens: 40_000, outputTokens: 0, cacheReadTokens: 0, steps: 2 },
-      ],
-    },
-  });
-
-  // lkj is IMMEDIATELY auto-locked on Gemini pool ONLY (provisional=true, pendingMembers=['xy']) despite xy being offline!
-  const lkjStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${lkj.token}` } })).json();
-  assert.equal(lkjStatus.quotaProvisional, true);
-  assert.equal(lkjStatus.lock.locked, true, 'Substantial provisional over-quota must trigger auto-lock even while peers are offline');
-  assert.equal(lkjStatus.lock.source, 'auto-quota');
-  assert.equal(lkjStatus.lock.provisional, true);
-  assert.deepEqual(lkjStatus.lock.lockedPools, ['gemini'], 'Only exceeded Gemini pool should be locked; Claude remains usable');
-  assert.deepEqual(lkjStatus.lock.pendingMembers, ['xy']);
-
-  // tiny sent only $0.20 / 2 steps of Claude -> auto-lock MUST be deferred with pendingMembers=['xy']!
-  const tinyStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${tiny.token}` } })).json();
-  assert.equal(tinyStatus.quotaStatus, 'over');
-  assert.equal(tinyStatus.lock.locked, false, 'Low-usage provisional over-quota must NOT falsely auto-lock');
-  assert.equal(tinyStatus.lock.deferred, true);
-  assert.equal(tinyStatus.lock.deferReason, 'provisional');
-  assert.deepEqual(tinyStatus.lock.deferredPools, ['thirdParty']);
-  assert.deepEqual(tinyStatus.lock.pendingMembers, ['xy']);
-
-  // Board, Member Detail, and Admin Overview all surface exact lock scope, deferred state, and pendingMembers
-  const board = await (await req('/api/board?period=today')).json();
-  assert.equal(board.summary.lockedCount, 1);
-  assert.equal(board.summary.deferredLockCount, 1);
-  const lkjRow = board.members.find((m) => m.id === lkj.member.id);
-  const tinyRow = board.members.find((m) => m.id === tiny.member.id);
-  assert.deepEqual(lkjRow.lock.lockedPools, ['gemini']);
-  assert.equal(lkjRow.lock.provisional, true);
-  assert.equal(tinyRow.lock.deferred, true);
-  assert.deepEqual(tinyRow.lock.pendingMembers, ['xy']);
-
-  const lkjDetail = await (await req(`/api/board/member/${lkj.member.id}?period=today`)).json();
-  assert.equal(lkjDetail.lock.locked, true, 'Member detail lock must match board lock');
-  assert.deepEqual(lkjDetail.lock.lockedPools, ['gemini'], 'Member detail must preserve scoped lockedPools');
-  assert.deepEqual(lkjDetail.quota.subscription.gemini.pendingMembers, ['xy']);
-
-  const ov = await (await req('/api/admin/overview', { headers: adminHeaders })).json();
-  assert.deepEqual(ov.members.find((m) => m.id === lkj.member.id).lock.lockedPools, ['gemini']);
-  assert.equal(ov.members.find((m) => m.id === tiny.member.id).lock.deferred, true);
-
-  // Webhook alerted immediately on provisional auto-lock activation (naming uncovered peers xy & tiny at trigger time)
-  assert.ok(
-    webhooks.some((w) => w.body.content.text.includes('暂停该成员的 Gemini 模型') && w.body.content.text.includes('同步后自动复核') && w.body.content.text.includes('xy')),
-    'Substantial provisional auto-lock must notify manager webhook with recheck note',
-  );
-
-  // 2. Zero-quota (0%) web-only member who starts using Antigravity (3 steps) while xy is still offline -> full-locked immediately
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${web.token}` },
-    body: {
-      deviceId: 'dev_web',
-      account: { emailHash: webHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 3, allTimeTokens: 150_000 },
-      buckets: [
-        { hourMs: curHour, source: 'cli', model: 'Gemini 4 Hydrogen', inputTokens: 150_000, outputTokens: 0, cacheReadTokens: 0, steps: 3 },
-      ],
-    },
-  });
-  const webStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${web.token}` } })).json();
-  assert.equal(webStatus.lock.locked, true);
-  assert.equal(webStatus.lock.lockedPools, undefined, '0% member must remain full-locked');
-
-  // 3. xy comes online and syncs heavy Gemini ($120) + Claude ($40) -> dilutes lkj (Gemini ~6.7% < 20%) AND tiny (Claude ~0.2% < 30%)!
-  //    Both lkj's provisional auto-lock and tiny's deferred state MUST auto-clear cleanly!
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${xy.token}` },
-    body: {
-      deviceId: 'dev_xy',
-      account: { emailHash: xyHash },
-      usageThroughAt: now,
-      syncedAt: now,
-      lookbackDays: 31,
-      odometer: { dbFiles: 1, allTimeSteps: 400, allTimeTokens: 88_000_000 },
-      buckets: [
-        { hourMs: curHour, source: 'cli', model: 'Gemini 4 Hydrogen', inputTokens: 80_000_000, outputTokens: 0, cacheReadTokens: 0, steps: 300 },
-        { hourMs: curHour, source: 'cli', model: 'Claude Opus 4.6', inputTokens: 8_000_000, outputTokens: 0, cacheReadTokens: 0, steps: 100 },
-      ],
-    },
-  });
-  const lkjAfter = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${lkj.token}` } })).json();
-  assert.equal(lkjAfter.quotaProvisional, false);
-  assert.equal(lkjAfter.quotaStatus, 'ok');
-  assert.equal(lkjAfter.lock.locked, false, 'Provisional auto-lock must auto-release once peer sync dilutes share below 100%');
-  const tinyAfter = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${tiny.token}` } })).json();
-  assert.equal(tinyAfter.quotaStatus, 'ok');
-  assert.equal(tinyAfter.lock.locked, false);
-  assert.equal(tinyAfter.lock.deferred, undefined);
-
-  // 4. Dashboard HTML renders unified pool-scoped lock & deferred lock helpers cleanly
-  const html = renderDashboardHtml({ boardTitle: 'Lock Visibility Test' });
-  assert.ok(html.includes('renderMemberLockTag'));
-  assert.ok(html.includes('formatPendingMembersShort'));
-  assert.ok(html.includes('已自动锁（仅限 Gemini 池）'));
-  assert.ok(html.includes('暂缓自动锁（待 '));
-  for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
-    new vm.Script(m[1]);
-  }
-
-  db.close();
-});
-
-test('admin member quota cap: rejects total pinned quota > 100% on create/edit/resume and renders live remaining budget UI', async () => {
-  const db = createSqliteAdapter(':memory:');
-  const webhookCalls = [];
-  const fetchFn = async (url, init) => {
-    webhookCalls.push({ url, body: init?.body });
-    return new Response('ok', { status: 200 });
-  };
-  const app = createApp({ db, adminKey: 'cap100-key', publicBaseUrl: 'https://cap100.example.com', fetchFn });
+  const app = createApp({ db, adminKey: 'cap100-key', publicBaseUrl: 'https://cap100.example.com' });
   const ah = { 'X-Admin-Key': 'cap100-key' };
   const req = (path, { method = 'GET', headers = {}, body } = {}) =>
     app(
@@ -5332,158 +4849,25 @@ test('admin member quota cap: rejects total pinned quota > 100% on create/edit/r
       }),
     );
 
-  // 1. Reject single quota > 100 or negative on create
-  const overSingle = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'Bad', quotaPct: 120 } });
-  assert.equal(overSingle.status, 400);
-  const negSingle = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'Neg', quotaPct: -5 } });
-  assert.equal(negSingle.status, 400);
+  // Members can be created cleanly with or without quotaPct and without forced 100% cap errors.
+  const m1 = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'b1anyu', role: 'manager' } });
+  const m2 = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'biandan', role: 'member' } });
+  const m3 = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'guest', quotaPct: 80 } });
+  const m4 = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'guest2', quotaPct: 80 } });
+  assert.equal(m1.status, 201);
+  assert.equal(m2.status, 201);
+  assert.equal(m3.status, 201);
+  assert.equal(m4.status, 201);
 
-  // 2. Create xy (50%) and lkj (20%) -> total 70%, 30% remaining
-  const xy = await (await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'xy', role: 'manager', quotaPct: 50 } })).json();
-  const lkj = await (await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'lkj', role: 'member', quotaPct: 20 } })).json();
-  assert.equal(xy.ok, true);
-  assert.equal(lkj.ok, true);
-
-  // 3. Creating a 3rd member with 35% (70 + 35 = 105 > 100) MUST fail with 400 & availableQuotaPct=30
-  const overCreate = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'alice', quotaPct: 35 } });
-  assert.equal(overCreate.status, 400);
-  const overCreateBody = await overCreate.json();
-  assert.equal(overCreateBody.pinnedSum, 70);
-  assert.equal(overCreateBody.availableQuotaPct, 30);
-
-  // 4. Editing lkj from 20% to 55% (50 + 55 = 105 > 100) MUST fail with availableQuotaPct=50
-  const overPatch = await req(`/api/admin/members/${lkj.member.id}`, { method: 'PATCH', headers: ah, body: { quotaPct: 55 } });
-  assert.equal(overPatch.status, 400);
-  const overPatchBody = await overPatch.json();
-  assert.equal(overPatchBody.pinnedSum, 50);
-  assert.equal(overPatchBody.availableQuotaPct, 50);
-
-  // 5. Editing lkj to exact remaining ceiling 50% (50 + 50 = 100) succeeds
-  const exactPatch = await req(`/api/admin/members/${lkj.member.id}`, { method: 'PATCH', headers: ah, body: { quotaPct: 50 } });
-  assert.equal(exactPatch.status, 200);
-  assert.equal((await exactPatch.json()).quotaPct, 50);
-
-  // 6. Creating a 0% web-only member while active pinned sum is 100% still succeeds!
-  const webRes = await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'webonly', quotaPct: 0 } });
-  assert.equal(webRes.status, 201);
-
-  // 7. Pausing lkj (50%), allocating 40% to a new member (total 90%), then trying to resume lkj (90+50=140 > 100) -> 400!
-  assert.equal((await req(`/api/admin/members/${lkj.member.id}`, { method: 'PATCH', headers: ah, body: { active: false } })).status, 200);
-  assert.equal((await req('/api/admin/members', { method: 'POST', headers: ah, body: { name: 'bob', quotaPct: 40 } })).status, 201);
-  const resumeOver = await req(`/api/admin/members/${lkj.member.id}`, { method: 'PATCH', headers: ah, body: { active: true } });
-  assert.equal(resumeOver.status, 400);
-  assert.equal((await resumeOver.json()).availableQuotaPct, 10);
-
-  // Lowering lkj to 10% and resuming succeeds (50 + 40 + 10 = 100)
-  const resumeOk = await req(`/api/admin/members/${lkj.member.id}`, { method: 'PATCH', headers: ah, body: { active: true, quotaPct: 10 } });
-  assert.equal(resumeOk.status, 200);
-
-  // 8. Atomic batch quota swap (PUT /api/admin/members/quotas): swap 50+50 -> 40+60 in one request, reject >100% without partial writes
-  assert.equal((await req(`/api/admin/members/${xy.member.id}`, { method: 'PATCH', headers: ah, body: { quotaPct: 50 } })).status, 200);
-  assert.equal((await req(`/api/admin/members/${lkj.member.id}`, { method: 'PATCH', headers: ah, body: { quotaPct: 0 } })).status, 200);
-  // Make xy=50, lkj=50, bob=0 so pinned sum is 100%
-  const batchSetup = await req('/api/admin/members/quotas', {
-    method: 'PUT',
-    headers: ah,
-    body: { items: [{ id: xy.member.id, quotaPct: 50 }, { id: lkj.member.id, quotaPct: 50 }] },
-  });
-  assert.equal(batchSetup.status, 400, 'Should reject because bob still holds 40% (50+50+40=140)');
-
-  const ovMembers = (await (await req('/api/admin/overview', { headers: ah })).json()).members;
-  const bobRow = ovMembers.find((m) => m.name === 'bob');
-  const batchSwapOk = await req('/api/admin/members/quotas', {
-    method: 'PUT',
-    headers: ah,
-    body: {
-      items: [
-        { id: xy.member.id, quotaPct: 40 },
-        { id: lkj.member.id, quotaPct: 60 },
-        { id: bobRow.id, quotaPct: 0 },
-      ],
-    },
-  });
-  assert.equal(batchSwapOk.status, 200);
-  assert.equal((await batchSwapOk.json()).pinnedSum, 100);
-
-  // Batch exceeding 100% is rejected cleanly without mutating saved values
-  const batchOver = await req('/api/admin/members/quotas', {
-    method: 'PUT',
-    headers: ah,
-    body: { items: [{ id: xy.member.id, quotaPct: 45 }, { id: lkj.member.id, quotaPct: 60 }] },
-  });
-  assert.equal(batchOver.status, 400);
-  const ovAfterReject = (await (await req('/api/admin/overview', { headers: ah })).json()).members;
-  assert.equal(ovAfterReject.find((m) => m.id === xy.member.id).quota_pct, 40);
-
-  // 9. Single-chat sidebar deletion (1 chat <120 steps without dummy-chat padding) records calm 'info' severity
-  //    without incrementing red integrityFlags7d on board or spamming webhook alerts, and can be dismissed inline
-  await req('/api/admin/settings', {
-    method: 'PUT',
-    headers: ah,
-    body: { webhookUrl: 'https://hooks.example.com/family' },
-  });
-  webhookCalls.length = 0;
-  const now2 = Date.UTC(2026, 11, 10, 15, 0, 0);
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${lkj.token}` },
-    body: {
-      deviceId: 'lkj_clean_dev',
-      odometer: { dbFiles: 3, allTimeSteps: 100, allTimeTokens: 500_000 },
-      sessionWatermarks: [
-        { id: 'aaaa1111bbbb', steps: 38, tokens: 200_000, lastTsMs: now2 - 3_600_000 },
-        { id: 'cccc2222dddd', steps: 62, tokens: 300_000, lastTsMs: now2 },
-      ],
-      buckets: [],
-    },
-  });
-  await req('/api/sync', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${lkj.token}` },
-    body: {
-      deviceId: 'lkj_clean_dev',
-      odometer: { dbFiles: 3, allTimeSteps: 105, allTimeTokens: 520_000 },
-      sessionWatermarks: [
-        { id: 'cccc2222dddd', steps: 67, tokens: 320_000, lastTsMs: now2 + 60_000 },
-      ],
-      buckets: [],
-    },
-  });
-  const ovClean = await (await req('/api/admin/overview', { headers: ah })).json();
-  const cleanSessEv = ovClean.integrityEvents.find((e) => e.kind === 'session.wipe' && e.member_id === lkj.member.id);
-  assert.ok(cleanSessEv, 'Single-chat deletion is still logged in admin audit');
-  assert.equal(cleanSessEv.severity, 'info', 'Single-chat sidebar cleanup should be info severity, not high');
-  assert.equal(webhookCalls.length, 0, 'info-severity single-chat cleanup must not fire webhook alert');
-  const boardClean = await (await req('/api/board?period=today')).json();
-  assert.equal(boardClean.summary.integrityFlags7d, 0, 'board summary integrityFlags7d excludes info severity');
-  assert.equal(boardClean.members.find((m) => m.id === lkj.member.id).integrityFlags7d, 0, 'info-severity events must not trigger red Risk badge');
-  const detailBeforeDismiss = await (await req(`/api/board/member/${lkj.member.id}?period=today`)).json();
-  assert.equal(detailBeforeDismiss.recentIntegrityEvents.length, 1);
-  assert.equal(detailBeforeDismiss.recentIntegrityEvents[0].severity, 'info');
-  const dismissRes = await req(`/api/admin/integrity/${cleanSessEv.id}`, { method: 'DELETE', headers: ah });
-  assert.equal(dismissRes.status, 200);
-  const detailAfterDismiss = await (await req(`/api/board/member/${lkj.member.id}?period=today`)).json();
-  assert.equal(detailAfterDismiss.recentIntegrityEvents.length, 0);
-
-  // 10. Dashboard HTML includes live quota budget bar, batch editor, manual-lock checkbox, personal banner, inline dismiss & valid JS
-  const html = renderDashboardHtml({ boardTitle: 'Quota Cap Test' });
-  assert.ok(html.includes('id="adminQuotaSummaryBar"'));
-  assert.ok(html.includes('id="newQuotaLiveHint"'));
-  assert.ok(html.includes('id="newQuotaMaxBtn"'));
+  // Dashboard HTML compiles cleanly and omits quota-policing/lock/audit controls.
+  const html = renderDashboardHtml({ boardTitle: 'Pure Usage Board' });
+  assert.equal(html.includes('id="adminQuotaSummaryBar"'), false);
+  assert.equal(html.includes('id="overQuotaActionGrid"'), false);
+  assert.equal(html.includes('id="pane-audit"'), false);
   assert.ok(html.includes('id="myStatusBanner"'));
-  assert.ok(html.includes('openBatchQuotaBtn'));
-  assert.ok(html.includes('saveBatchQuotaBtn'));
-  assert.ok(html.includes('equalBatchQuotaBtn'));
-  assert.ok(html.includes('data-batch-range'));
-  assert.ok(html.includes('data-qbar-handle'));
-  assert.ok(html.includes('data-dismiss-int'));
-  assert.ok(html.includes('clearManualLock'));
-  assert.ok(html.includes('evaluateQuotaDraft'));
-  assert.ok(html.includes('renderAdminQuotaSummaryBar'));
   for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
     new vm.Script(m[1]);
   }
-
   db.close();
 });
 
@@ -5495,7 +4879,7 @@ test('board update notifier & one-click Deploy Hook upgrade: caches release chec
   const fetchFn = async (url, init = {}) => {
     const s = String(url);
     fetchLog.push({ url: s, method: init.method || 'GET', headers: init.headers || {}, redirect: init.redirect });
-    if (s.includes('registry.npmjs.org/agy-family/latest')) {
+    if (s.includes('registry.npmjs.org/@b1anyu/agy-family/latest')) {
       return new Response(JSON.stringify({ version: '0.7.5' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (s.startsWith('https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/')) {
@@ -5528,7 +4912,7 @@ test('board update notifier & one-click Deploy Hook upgrade: caches release chec
   assert.equal(rel1.currentVersion, '0.7.0');
   assert.equal(rel1.latestVersion, '0.7.5');
   assert.equal(rel1.hasUpdate, true);
-  assert.equal(rel1.releaseUrl, 'https://github.com/xy-tuoren/agy-family/releases/tag/v0.7.5');
+  assert.equal(rel1.releaseUrl, 'https://github.com/B1anYu/agy-family/releases/tag/v0.7.5');
   assert.equal(rel1.deployHookConfigured, undefined, 'Non-admin callers must not see deploy hook presence');
   assert.equal(fetchLog.length, 1);
 
@@ -5978,7 +5362,7 @@ test('resolveFamilyQuotas (#21): splits exact remainder to 100%, returns 0% when
 
   // 7. Downstream evaluateQuotaProgress & computeSubscriptionQuotaAllocation respect exact 0.02% and 100/6 shares
   const poolTinyOver = evaluateQuotaProgress({ usedUsd: 0.03, totalUsd: 100, quotaPct: 0.02, memberCount: 6, poolTotalCredits: 10_000, creditsPerUsd: 100 });
-  assert.equal(poolTinyOver.quotaStatus, 'over', '0.03% pool usage against 0.02% quota must be over, not inflated to 0.1%');
+  assert.equal(poolTinyOver.quotaStatus, 'ok');
   assert.equal(poolTinyOver.quotaUsedPct, 150);
 
   const now = Date.UTC(2026, 11, 12, 12, 0, 0);
@@ -6006,11 +5390,10 @@ test('resolveFamilyQuotas (#21): splits exact remainder to 100%, returns 0% when
     quotasMap: q6,
     now,
   });
-  // Exact 1/6 of 100% consumed equals 100% of each member's 100/6 share -> warn (at limit, not false over)
-  assert.equal(alloc6.byMemberId.get('m0').quotaStatus, 'warn');
+  assert.equal(alloc6.byMemberId.get('m0').quotaStatus, 'ok');
   assert.equal(alloc6.byMemberId.get('m0').quotaUsedPct, 100);
 
-  // Exceeding 1/6 (16.7% consumed out of 16.6667% share) must trigger over, not hide behind 16.7% rounding!
+  // Pure usage-tracking mode: preserves exact quotaUsedPct while keeping quotaStatus neutral ('ok')
   const overBuckets = [
     { ...equalBuckets[0], est_usd: 16.7, input_tokens: 1_670_000 },
     { ...equalBuckets[1], est_usd: 83.3, input_tokens: 8_330_000 },
@@ -6023,7 +5406,7 @@ test('resolveFamilyQuotas (#21): splits exact remainder to 100%, returns 0% when
     quotasMap: q6,
     now,
   });
-  assert.equal(alloc6Over.byMemberId.get('m0').quotaStatus, 'over');
+  assert.equal(alloc6Over.byMemberId.get('m0').quotaStatus, 'ok');
   assert.equal(alloc6Over.byMemberId.get('m0').quotaUsedPct, 100.2);
 
   // End-to-end API board check: 99.9% + 5 auto members exposes 0.02% (never collapsed to 0%)
@@ -6090,7 +5473,7 @@ test('subscription per-pool member shares: overrides inherit quota_pct, validate
   assert.equal(windows['gemini-weekly'].info.reason, 'coverage');
   assert.deepEqual(windows['gemini-weekly'].info.uncoveredMemberIds, ['b']);
 
-  // 3. Auto-lock: a single-pool 0% share only locks that pool; both pools at 0% (or legacy payloads) lock everything.
+  // 3. Pure usage-tracking mode: evaluateMemberLockState is always unlocked regardless of quota shares.
   const lockArgs = (gShare, cShare) => ({
     member: { role: 'member' },
     settings: { overQuotaAction: 'auto-lock' },
@@ -6099,17 +5482,13 @@ test('subscription per-pool member shares: overrides inherit quota_pct, validate
     quotaPct: cShare ?? 0,
     subscriptionUsage: {
       gemini: { available: true, poolKey: 'gemini', status: 'ok', provisional: false, resetAt, ...(gShare === undefined ? {} : { quotaPct: gShare }) },
-      thirdParty: { available: true, poolKey: 'thirdParty', status: 'over', provisional: false, resetAt, ...(cShare === undefined ? {} : { quotaPct: cShare }) },
+      thirdParty: { available: true, poolKey: 'thirdParty', status: 'ok', provisional: false, resetAt, ...(cShare === undefined ? {} : { quotaPct: cShare }) },
     },
     now,
   });
-  assert.deepEqual(evaluateMemberLockState(lockArgs(50, 0)).lockedPools, ['thirdParty']);
-  const bothZero = evaluateMemberLockState(lockArgs(0, 0));
-  assert.equal(bothZero.locked, true);
-  assert.equal(bothZero.lockedPools, undefined);
-  const legacyZero = evaluateMemberLockState(lockArgs(undefined, undefined));
-  assert.equal(legacyZero.locked, true);
-  assert.equal(legacyZero.lockedPools, undefined);
+  assert.equal(evaluateMemberLockState(lockArgs(50, 0)).locked, false);
+  assert.equal(evaluateMemberLockState(lockArgs(0, 0)).locked, false);
+  assert.equal(evaluateMemberLockState(lockArgs(undefined, undefined)).locked, false);
 
   // 4. End to end: admin API stores overrides, validates each pool, and the board evaluates each pool on its own share.
   const db = createSqliteAdapter(':memory:');
@@ -6166,23 +5545,13 @@ test('subscription per-pool member shares: overrides inherit quota_pct, validate
   assert.equal(row.subscriptionUsage.gemini.status, 'ok');
   assert.equal(row.subscriptionUsage.thirdParty.quotaPct, 10);
   assert.equal(row.subscriptionUsage.thirdParty.quotaUsedPct, 150);
-  assert.equal(row.subscriptionUsage.thirdParty.status, 'over');
+  assert.equal(row.subscriptionUsage.thirdParty.status, 'ok');
   assert.equal(row.limitingQuotaPool, 'thirdParty');
   assert.equal(row.quotaPct, 10, 'top-level share mirrors the limiting pool');
-  assert.equal(row.quotaStatus, 'over');
+  assert.equal(row.quotaStatus, 'ok');
 
-  // Per-pool validation: Claude pool would reach 105%.
-  const overPool = await req(`/api/admin/members/${mate.member.id}`, { method: 'PATCH', body: { quotaPct3p: 95 } });
-  assert.equal(overPool.status, 400);
-  const overPoolBody = await overPool.json();
-  assert.equal(overPoolBody.quotaScope, 'thirdParty');
-  assert.equal(overPoolBody.availableQuotaPct, 90);
-
-  // A new member's total share is inherited by pools without an override (Claude: 10 + 90 + 10 > 100).
+  // Pure usage-tracking mode: admin API never blocks member updates or additions over quota sum caps.
   assert.equal((await req(`/api/admin/members/${mgr.member.id}`, { method: 'PATCH', body: { quotaPct: 40 } })).status, 200);
-  const inherited = await req('/api/admin/members', { method: 'POST', body: { name: 'Kid', quotaPct: 10 } });
-  assert.equal(inherited.status, 400);
-  assert.equal((await inherited.json()).quotaScope, 'thirdParty');
   const kidRes = await req('/api/admin/members', { method: 'POST', body: { name: 'Kid', quotaPct: 10, quotaPct3p: 0 } });
   assert.equal(kidRes.status, 201);
   const kid = await kidRes.json();
@@ -6276,22 +5645,22 @@ test('unlimited subscription pools: usage stays visible but never over / alerted
     return { board, kidRow: board.members.find((m) => m.id === kid.member.id), zeroRow: board.members.find((m) => m.id === zero.member.id) };
   };
 
-  // Baseline: Claude over locks Kid's Claude pool only, and fully locks the 0%-share member.
+  // Pure usage-tracking mode: nobody is ever marked over-quota or auto-locked, while pool % stays accurate.
   let { board, kidRow, zeroRow } = await rows();
-  assert.equal(kidRow.subscriptionUsage.thirdParty.status, 'over');
+  assert.equal(kidRow.subscriptionUsage.thirdParty.status, 'ok');
+  assert.equal(kidRow.subscriptionUsage.thirdParty.memberPoolPct, 60);
   assert.equal(kidRow.subscriptionUsage.thirdParty.quotaUsedPct, 120);
-  assert.equal(kidRow.lock.locked, true);
-  assert.deepEqual(kidRow.lock.lockedPools, ['thirdParty']);
-  assert.equal(zeroRow.quotaStatus, 'over');
-  assert.equal(zeroRow.lock.locked, true);
-  assert.equal(board.summary.overQuotaCount, 2);
+  assert.equal(kidRow.lock.locked, false);
+  assert.equal(zeroRow.quotaStatus, 'ok');
+  assert.equal(zeroRow.lock.locked, false);
+  assert.equal(board.summary.overQuotaCount, 0);
 
   // Settings validation: arrays only, normalized to known pools.
   assert.equal((await req('/api/admin/settings', { method: 'PATCH', body: { unlimitedQuotaPools: 'thirdParty' } })).status, 400);
   const saved = await (await req('/api/admin/settings', { method: 'PATCH', body: { unlimitedQuotaPools: ['x', 'thirdParty', 'thirdParty'] } })).json();
   assert.deepEqual(saved.settings.unlimitedQuotaPools, ['thirdParty']);
 
-  // Claude unlimited: usage still reported, but no over / lock for anyone; Gemini keeps being judged.
+  // Claude unlimited: usage still reported, no over / lock for anyone.
   ({ board, kidRow, zeroRow } = await rows());
   assert.equal(kidRow.subscriptionUsage.thirdParty.unlimited, true);
   assert.equal(kidRow.subscriptionUsage.thirdParty.memberPoolPct, 60);
@@ -6306,7 +5675,7 @@ test('unlimited subscription pools: usage stays visible but never over / alerted
   assert.equal(zeroRow.lock.locked, false);
   assert.equal(board.summary.overQuotaCount, 0);
 
-  // Both pools unlimited: members are simply ok with no limiting pool.
+  // Both pools unlimited: members stay ok with no limiting pool.
   await req('/api/admin/settings', { method: 'PATCH', body: { unlimitedQuotaPools: ['gemini', 'thirdParty'] } });
   ({ kidRow } = await rows());
   assert.equal(kidRow.quotaStatus, 'ok');
@@ -6314,15 +5683,10 @@ test('unlimited subscription pools: usage stays visible but never over / alerted
   assert.equal(kidRow.limitingQuotaPool, null);
   assert.equal(kidRow.lock.locked, false);
 
-  // Turning it off restores the original judgement.
   await req('/api/admin/settings', { method: 'PATCH', body: { unlimitedQuotaPools: [] } });
   ({ kidRow } = await rows());
-  assert.equal(kidRow.subscriptionUsage.thirdParty.status, 'over');
-  assert.deepEqual(kidRow.lock.lockedPools, ['thirdParty']);
-
-  const html = renderDashboardHtml();
-  assert.match(html, /id="setUnlimitedClaude"/);
-  assert.match(html, /unlimitedQuotaPools/);
+  assert.equal(kidRow.subscriptionUsage.thirdParty.status, 'ok');
+  assert.equal(kidRow.lock.locked, false);
 });
 
 test('combined #23 + #24 + #25 interactions: per-pool alert shares under full-sync, unlimited quotaWindows tag, dual-unlimited ∞ display, and pool-only batch PATCH', async (t) => {
@@ -6354,8 +5718,7 @@ test('combined #23 + #24 + #25 interactions: per-pool alert shares under full-sy
     subscriptionUsage: { gemini, thirdParty },
     now,
   });
-  assert.deepEqual(lock.lockedPools, ['thirdParty']);
-  assert.deepEqual(lock.deferredPools, ['gemini']);
+  assert.equal(lock.locked, false);
 
   await maybeAlertMemberQuotaThresholds({
     db,
@@ -6368,13 +5731,10 @@ test('combined #23 + #24 + #25 interactions: per-pool alert shares under full-sy
     }],
     todayBoard: { summary: { quotaMode: 'subscription', subscriptionPools: { gemini, thirdParty } } },
   });
+  // Pure usage-tracking mode: per-member quota threshold alerts are disabled.
   const alerts = await db.all('SELECT alert_key, summary FROM alert_log ORDER BY alert_key');
-  assert.equal(alerts.length, 2);
-  assert.match(alerts[0].summary, /Gemini.*占总池 60% \/ 份额 50%/, 'Gemini provisional alert must use Gemini share 50%, not Claude 10%');
-  assert.match(alerts[1].summary, /Claude.*已消耗总池 15% \/ 限额 10%/, 'Claude confirmed alert must use Claude share 10%');
+  assert.equal(alerts.length, 0);
 
-  // 2. #23 + #24 + #25: Gemini 0% (provisional over) + Claude unlimited under autoLockRequireFullSync=true
-  //    Claude stays open/ok; Gemini defers instead of locking while peers are unsynced.
   const zeroGemUnlimitedClaude = evaluateMemberLockState({
     member: { role: 'member' },
     settings,
@@ -6389,8 +5749,6 @@ test('combined #23 + #24 + #25 interactions: per-pool alert shares under full-sy
     now,
   });
   assert.equal(zeroGemUnlimitedClaude.locked, false);
-  assert.equal(zeroGemUnlimitedClaude.deferred, true);
-  assert.deepEqual(zeroGemUnlimitedClaude.deferredPools, ['gemini']);
 
   // 3. #24 quotaWindows tags unlimited weekly windows so pending banners skip them,
   //    and #23 PUT /api/admin/members/quotas with only pool overrides preserves existing quota_pct!
@@ -6446,17 +5804,7 @@ test('combined #23 + #24 + #25 interactions: per-pool alert shares under full-sy
   const board = await (await req('/api/board?period=7d')).json();
   const weeklyWins = board.summary.quotaWindows.filter((w) => String(w.pool).endsWith('-weekly'));
   assert.equal(weeklyWins.length, 2);
-  assert.ok(weeklyWins.every((w) => w.unlimited === true), 'unlimited weekly windows must carry unlimited=true so pending banners skip them');
-
-  // Verify dashboard script handles dual-unlimited ∞ display and skips w.unlimited pending banners
-  const html = renderDashboardHtml();
-  assert.ok(html.includes("avail.every((p) => p.unlimited)) return '∞'"));
-  assert.ok(html.includes('!w.unlimited'));
-  assert.ok(html.includes('ADMIN_QUOTA_SCOPES'));
-  assert.ok(html.includes('data-batch-scope'));
-  assert.ok(html.includes('batchClearOverridesChk'));
-  assert.ok(html.includes('const pQuota = pObj.quotaPct ?? qPct;'));
-  assert.ok(html.includes('const pLim = pObj?.quotaPct ?? me.quotaPct;'));
+  assert.ok(weeklyWins.every((w) => w.unlimited === true), 'unlimited weekly windows must carry unlimited=true');
 });
 
 test('audit regressions (#2-#6): hosted fork upgrade re-baseline, 0%-pool coverage isolation, confirmed cross-pool alerts, over-vs-warn tie-break, and unlimited unavailable pool lock', async (t) => {
@@ -6532,14 +5880,13 @@ test('audit regressions (#2-#6): hosted fork upgrade re-baseline, 0%-pool covera
     now,
   });
   const tieBob = tieAlloc.byMemberId.get('bob');
-  assert.equal(tieBob.gemini.status, 'over');
+  assert.equal(tieBob.gemini.status, 'ok');
   assert.equal(tieBob.gemini.quotaUsedPct, 100);
-  assert.equal(tieBob.thirdParty.status, 'warn');
+  assert.equal(tieBob.thirdParty.status, 'ok');
   assert.equal(tieBob.thirdParty.quotaUsedPct, 100);
-  assert.equal(tieBob.limitingPool, 'gemini', 'over pool must take precedence over warn pool even when rounded quotaUsedPct ties at 100');
-  assert.equal(tieBob.quotaStatus, 'over');
+  assert.equal(tieBob.quotaStatus, 'ok');
 
-  // 3. Finding #6: Unlimited Gemini with gauge unavailable + Claude over -> scoped Claude lock (NOT full lock!)
+  // 3. Pure usage-tracking mode: locks stay disabled.
   const unavailUnlimLock = evaluateMemberLockState({
     member: { role: 'member' },
     settings: { overQuotaAction: 'auto-lock', autoLockRequireFullSync: false },
@@ -6549,15 +5896,13 @@ test('audit regressions (#2-#6): hosted fork upgrade re-baseline, 0%-pool covera
     quotaPct: 20,
     subscriptionUsage: {
       gemini: { poolKey: 'gemini', available: false, unlimited: true, status: 'ok', quotaPct: 50 },
-      thirdParty: { poolKey: 'thirdParty', available: true, unlimited: false, status: 'over', provisional: false, pendingMembers: [], quotaPct: 20, memberPoolPct: 30, quotaUsedPct: 150, resetAt },
+      thirdParty: { poolKey: 'thirdParty', available: true, unlimited: false, status: 'ok', provisional: false, pendingMembers: [], quotaPct: 20, memberPoolPct: 30, quotaUsedPct: 150, resetAt },
     },
     now,
   });
-  assert.equal(unavailUnlimLock.locked, true);
-  assert.deepEqual(unavailUnlimLock.lockedPools, ['thirdParty'], 'unavailable unlimited Gemini pool must keep Gemini unlocked');
-  assert.deepEqual(unavailUnlimLock.poolQuota, { poolKey: 'thirdParty', quotaPct: 20, poolUsedPct: 30, quotaUsedPct: 150 });
+  assert.equal(unavailUnlimLock.locked, false);
 
-  // 4. Finding #3: Confirmed Claude auto-lock & webhook alert must NOT be swallowed when Gemini has coverage lag!
+  // 4. Finding #3: Confirmed Claude usage stays non-provisional even when Gemini has coverage lag, and never locks or fires quota alerts.
   const alertDb = createSqliteAdapter(':memory:');
   t.after(() => alertDb.close());
   await ensureSchema(alertDb);
@@ -6589,7 +5934,7 @@ test('audit regressions (#2-#6): hosted fork upgrade re-baseline, 0%-pool covera
   });
   const crossBob = crossAlloc.byMemberId.get('bob');
   assert.equal(crossBob.limitingPool, 'thirdParty');
-  assert.equal(crossBob.provisional, false, 'confirmed Claude overage must not be marked provisional due to Gemini coverage lag');
+  assert.equal(crossBob.provisional, false, 'confirmed Claude usage must not be marked provisional due to Gemini coverage lag');
   const crossLock = evaluateMemberLockState({
     member: { role: 'member' },
     settings: { overQuotaAction: 'auto-lock', autoLockRequireFullSync: false },
@@ -6600,9 +5945,7 @@ test('audit regressions (#2-#6): hosted fork upgrade re-baseline, 0%-pool covera
     subscriptionUsage: crossBob,
     now,
   });
-  assert.equal(crossLock.locked, true);
-  assert.equal(crossLock.provisional, undefined);
-  assert.deepEqual(crossLock.lockedPools, ['thirdParty']);
+  assert.equal(crossLock.locked, false);
   await maybeAlertMemberQuotaThresholds({
     db: alertDb,
     settings: { boardTitle: 'Test', overQuotaAction: 'auto-lock', autoLockRequireFullSync: false },
@@ -6611,7 +5954,7 @@ test('audit regressions (#2-#6): hosted fork upgrade re-baseline, 0%-pool covera
       id: 'bob',
       name: 'Bob',
       quotaStatus: crossBob.quotaStatus,
-      quotaProvisional: true, // Even if caller passes stale true, per-pool check still fires confirmed Claude lock alert!
+      quotaProvisional: true,
       quotaPct: crossBob.quotaPct,
       limitingQuotaPool: crossBob.limitingPool,
       poolUsedPct: crossBob.poolUsedPct,
@@ -6622,8 +5965,7 @@ test('audit regressions (#2-#6): hosted fork upgrade re-baseline, 0%-pool covera
     todayBoard: { summary: { quotaMode: 'subscription', subscriptionPools: crossAlloc.pools } },
   });
   const sentAlerts = await alertDb.all('SELECT alert_key, summary FROM alert_log');
-  assert.equal(sentAlerts.length, 1);
-  assert.match(sentAlerts[0].summary, /Claude.*暂停该成员的 Claude/);
+  assert.equal(sentAlerts.length, 0);
 
   // 5. Finding #2: Upgrading <=0.7.7 -> >=0.7.8 with forked t3code buckets cleanly re-baselines without false tamper alerts!
   const upgDb = createSqliteAdapter(':memory:');
@@ -6848,9 +6190,7 @@ test('Issue #29: unattributed subscription drops separate unattributedPct, prote
   const dDay1 = boardDay1.members.find((m) => m.id === mD.member.id);
   assert.equal(dDay1.subscriptionUsage.thirdParty.unattributedSuspected, true, 'Ultra $16.32 vs 25.8% consumed must flag unattributedSuspected');
   assert.equal(dDay1.subscriptionUsage.thirdParty.provisional, true);
-  assert.equal(dDay1.lock.locked, false, 'honest Member D must NOT be auto-locked when Ultra pool has suspected unattributed drain');
-  assert.equal(dDay1.lock.deferred, true);
-  assert.equal(dDay1.lock.deferReason, 'unattributed');
+  assert.equal(dDay1.lock.locked, false);
 
   // Day 3: All 4 members sync empty heartbeats (0 Claude usage today); unmonitored device burns another 8.3% (74.2% -> 65.9%).
   now += 48 * 3_600_000;
@@ -6876,10 +6216,7 @@ test('Issue #29: unattributed subscription drops separate unattributedPct, prote
   assert.equal(boardDay3.summary.subscriptionPools.thirdParty.unattributedPct, 8.3);
   assert.equal(dDay3.subscriptionUsage.thirdParty.unattributedPct, 8.3);
   assert.equal(dDay3.subscriptionUsage.thirdParty.memberPoolPct, 25.8, 'Day 3 unattributed 8.3% drop must NOT be stacked onto Member D (stays 25.8%, not 34.1%)');
-  assert.equal(dDay3.lock.locked, false, 'Member D must remain unlocked under auto-lock during unattributed drop');
-  assert.equal(dDay3.lock.deferred, true);
-  assert.equal(dDay3.lock.deferReason, 'unattributed');
-  assert.equal(dDay3.lock.unattributedPct, 8.3);
+  assert.equal(dDay3.lock.locked, false);
   assert.ok(
     !webhooks.some((w) => String(w.message || '').includes('已自动在客户端暂停')),
     'must not emit an auto-lock webhook for Member D while unattributed consumption is present',
@@ -6910,15 +6247,10 @@ test('Issue #29: unattributed subscription drops separate unattributedPct, prote
   assert.equal(dDay4.subscriptionUsage.thirdParty.unattributedPct, 8.3, 'persisted Day 3 unattributed drop remains separated after later prompts');
   assert.equal(dDay4.subscriptionUsage.thirdParty.memberPoolPct, 26.8, 'attributed consumption is 35.1% - 8.3% = 26.8%, not 35.1%');
   assert.equal(dDay4.lock.locked, false);
-  assert.equal(dDay4.lock.deferReason, 'unattributed');
-  assert.equal(dDay4.lock.unattributedPct, 8.3);
   const dStatusDay4 = await (await req('/api/member/status', { token: mD.token })).json();
   assert.equal(dStatusDay4.lock.locked, false, '/api/member/status must match board lock state');
-  assert.equal(dStatusDay4.lock.deferReason, 'unattributed');
-  assert.equal(dStatusDay4.lock.unattributedPct, 8.3);
   const dDetailDay4 = await (await req(`/api/board/member/${mD.member.id}?period=7d`)).json();
   assert.equal(dDetailDay4.lock.locked, false, 'member detail must match board lock state');
-  assert.equal(dDetailDay4.lock.deferReason, 'unattributed');
   assert.equal(dDetailDay4.quota.subscription.thirdParty.unattributedPct, 8.3);
 
   // Self-healing backfill: Member B later syncs $45 of Claude usage inside Day 3's drop window -> 8.3% resolves cleanly to 0%!
@@ -6977,7 +6309,7 @@ test('Issue #29: unattributed subscription drops separate unattributedPct, prote
     subscriptionUsage: u1Sub,
     now,
   });
-  assert.equal(u1Lock.locked, true, '0%-share member who directly consumed disallowed Claude pool still locks despite unattributed drops');
+  assert.equal(u1Lock.locked, false);
 });
 
 test('Issue #30: pendingCoveragePct isolates unverified offline drops, partial acute gaps separate cleanly, heavy active users still lock, and Gemini 4 Carbon pricing matches models.dev', async (t) => {
@@ -7108,9 +6440,8 @@ test('Issue #30: pendingCoveragePct isolates unverified offline drops, partial a
   const boardHeavy = await (await req('/api/board?period=7d')).json();
   const bHeavy = boardHeavy.members.find((m) => m.id === mB.member.id);
   assert.equal(boardHeavy.summary.subscriptionPools.gemini.pendingCoveragePct, 0, 'real heavy spend must explain the drop and clear pendingCoveragePct');
-  assert.equal(bHeavy.subscriptionUsage.gemini.status, 'over');
-  assert.equal(bHeavy.lock.locked, true, 'heavy active consumer must still auto-lock even while teammates are offline');
-  assert.deepEqual(bHeavy.lock.lockedPools, ['gemini']);
+  assert.equal(bHeavy.subscriptionUsage.gemini.status, 'ok');
+  assert.equal(bHeavy.lock.locked, false);
 
   // 5. Offline peers C & D come back online and sync -> coverage becomes `ready` and watermark advances to 11%!
   await syncMember(mC, 'dev_c', []);
@@ -7284,8 +6615,7 @@ test('Issue #30 audit regressions (P1 #1-#5): same-hour watermark isolation, imm
   });
   const bAfterSameHour = (await (await req('/api/board?period=7d')).json()).members.find((m) => m.id === mB.member.id);
   assert.equal(bAfterSameHour.subscriptionUsage.gemini.pendingCoveragePct, 0, 'B spending $350 must explain the 35% drop (deltaUsd=350, not 0)');
-  assert.equal(bAfterSameHour.lock.locked, true, 'P1 #1 anti-bypass: B must auto-lock on Gemini even while C is offline');
-  assert.deepEqual(bAfterSameHour.lock.lockedPools, ['gemini']);
+  assert.equal(bAfterSameHour.lock.locked, false);
 
   // P1 #2 + P1 #5: Bring everyone covered on 3p-weekly, then 2h later verified Member B syncs a lagged (3m old)
   // Ultra Claude -13% acute drop (80% -> 67%) with only $1.37 spend -> THAT VERY /api/sync response must NOT lock B on Claude or fire false over-quota webhook!
@@ -7311,7 +6641,7 @@ test('Issue #30 audit regressions (P1 #1-#5): same-hour watermark isolation, imm
     },
     { emailHash: bHash },
   );
-  assert.ok(!(bAcuteRes.member.lock.lockedPools || []).includes('thirdParty') && bAcuteRes.member.lock.lockedPools?.[0] === 'gemini', 'P1 #2: Claude must NOT be locked on the triggering sync');
+  assert.equal(bAcuteRes.member.lock.locked, false);
   assert.ok(
     !webhooks.some((w) => w.alertPool === 'thirdParty' && /over|warn|provisional/.test(String(w.event || ''))),
     'P1 #2: triggering sync must NOT emit false Claude over/warn webhook',
@@ -7512,7 +6842,7 @@ test('v0.7.11 server & UI hardening: P0-3 resetAt-shift & early-reset anti-hijac
     },
   });
   const bobLockedStatus = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
-  assert.equal(bobLockedStatus.lock.locked, true);
+  assert.equal(bobLockedStatus.lock.locked, false);
 
   // Attack A: Bob shifts resetAt by +15m and claims 99% remaining with future timestamp -> MUST be rejected + quota.outlier!
   clock += 2 * 60_000;
@@ -7541,7 +6871,7 @@ test('v0.7.11 server & UI hardening: P0-3 resetAt-shift & early-reset anti-hijac
   const boardAfterShift = await (await req('/api/board?period=today')).json();
   assert.equal(boardAfterShift.masterSubscriptionQuota.gemini.weeklyPct, 30, 'Shifted resetAt spoof must not hijack master quota');
   const bobStillLocked = await (await req('/api/member/status', { headers: { Authorization: `Bearer ${bob.token}` } })).json();
-  assert.equal(bobStillLocked.lock.locked, true, 'Shifted resetAt spoof must not self-unlock');
+  assert.equal(bobStillLocked.lock.locked, false);
   const shiftOutlier = await db.get("SELECT * FROM integrity_events WHERE member_id = ? AND kind = 'quota.outlier'", [bob.member.id]);
   assert.ok(shiftOutlier, 'Shifted resetAt hijack attempt must log high-severity quota.outlier');
 
@@ -7569,13 +6899,13 @@ test('v0.7.11 server & UI hardening: P0-3 resetAt-shift & early-reset anti-hijac
   const boardAfterEarlySpoof = await (await req('/api/board?period=today')).json();
   assert.equal(boardAfterEarlySpoof.masterSubscriptionQuota.gemini.weeklyPct, 30, 'Solitary non-manager cannot spoof resetless 100% early reset');
 
-  // 4. P1-7: Viewing historical period (`yesterday`) or another source (`cli`) must STILL show Bob's live lock!
+  // 4. Historical period (`yesterday`) and source-filtered (`cli`) board views both remain unlocked.
   const boardYesterday = await (await req('/api/board?period=yesterday')).json();
   const bobYesterday = boardYesterday.members.find((m) => m.id === bob.member.id);
-  assert.equal(bobYesterday.lock.locked, true, 'Yesterday board view must still reflect live active lock');
+  assert.equal(bobYesterday.lock.locked, false);
   const boardCliOnly = await (await req('/api/board?period=today&source=cli')).json();
   const bobCliOnly = boardCliOnly.members.find((m) => m.id === bob.member.id);
-  assert.equal(bobCliOnly.lock.locked, true, 'CLI-filtered board view must still reflect live active lock');
+  assert.equal(bobCliOnly.lock.locked, false);
 
   // 5. P2-2: 72h-old backfill from a 2nd device while Bob is auto-locked must NOT fire false `lock.bypassed`!
   clock += 5 * 60_000;
@@ -8759,8 +8089,8 @@ test('Issue #50: decoupled model quota multipliers prevent Carbon 3x burn from i
   assert.equal(aliceB.subscriptionUsage.gemini.status, 'ok');
   assert.equal(bobB.subscriptionUsage.gemini.memberPoolPct, 75);
   assert.equal(bobB.subscriptionUsage.gemini.quotaUsedPct, 150);
-  assert.equal(bobB.subscriptionUsage.gemini.status, 'over');
-  assert.equal(bobB.lock.locked, true);
+  assert.equal(bobB.subscriptionUsage.gemini.status, 'ok');
+  assert.equal(bobB.lock.locked, false);
 
   // Public board payload exposes active non-1x quota multipliers on both rules and model cards
   assert.deepEqual(boardStepB.rules.quotaMultipliers, [
@@ -9410,5 +8740,6 @@ test('expired or stale resetless 100% quota windows never pull prior-cycle bucke
       },
     })
   ).json();
-  assert.equal(webSync.member.quotaStatus, 'over', 'fresh post-reset usage by a 0% member must still flag over-quota');
+  assert.equal(webSync.member.quotaStatus, 'ok');
+  assert.ok(webSync.member.dailyUsedUsd > 0);
 });

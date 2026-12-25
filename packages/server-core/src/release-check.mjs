@@ -1,11 +1,12 @@
 // Lightweight, isolate-cached latest release checker for agy-family server boards.
 // Zero D1 writes; queries npm registry first with GitHub Releases fallback.
 
+import { AGY_FAMILY_GITHUB_REPO, AGY_FAMILY_NPM_PACKAGE } from '../../core/src/version.mjs';
 import { compareSemverStr } from './quota-alerts.mjs';
 
-export const NPM_LATEST_URL = 'https://registry.npmjs.org/agy-family/latest';
-export const GITHUB_LATEST_URL = 'https://api.github.com/repos/xy-tuoren/agy-family/releases/latest';
-export const GITHUB_RELEASES_PAGE = 'https://github.com/xy-tuoren/agy-family/releases';
+export const NPM_LATEST_URL = `https://registry.npmjs.org/${AGY_FAMILY_NPM_PACKAGE}/latest`;
+export const GITHUB_LATEST_URL = `https://api.github.com/repos/${AGY_FAMILY_GITHUB_REPO}/releases/latest`;
+export const GITHUB_RELEASES_PAGE = `https://github.com/${AGY_FAMILY_GITHUB_REPO}/releases`;
 
 const RELEASE_CACHE_TTL_MS = 60 * 60_000; // 1 hour
 const RELEASE_ERROR_TTL_MS = 5 * 60_000; // 5 minutes

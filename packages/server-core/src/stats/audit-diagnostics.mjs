@@ -50,7 +50,7 @@ export async function buildAdminAuditDiagnostics(
   } else {
     try {
       rows = await db.all(
-        'SELECT member_id, device_id, bucket_hour_ms, model, input_tokens, output_tokens, cache_read_tokens, steps, est_usd FROM usage_buckets WHERE bucket_hour_ms >= ? AND bucket_hour_ms <= ?',
+        'SELECT member_id, device_id, bucket_hour_ms, source, model, input_tokens, output_tokens, cache_read_tokens, steps, est_usd FROM usage_buckets WHERE bucket_hour_ms >= ? AND bucket_hour_ms <= ?',
         [earliestStart, now + HOUR_MS],
       );
     } catch {
@@ -67,6 +67,7 @@ export async function buildAdminAuditDiagnostics(
   let cycleGeminiWeightUsd = 0;
   let cycleThirdPartyWeightUsd = 0;
   for (const r of rows || []) {
+    if (r.source === 'byok') continue;
     const ms = memberStats.get(r.member_id);
     if (!ms) continue;
     const costParts = computeBucketCostParts(r, settings);

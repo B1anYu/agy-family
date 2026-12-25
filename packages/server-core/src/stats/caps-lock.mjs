@@ -234,9 +234,7 @@ export function resolveMemberCap(member, period, settings) {
     : Number(settings.defaultCycleCapUsd || 0);
 }
 
-export function normalizeOverQuotaAction(raw) {
-  const s = String(raw || '').trim().toLowerCase();
-  if (s === 'auto-lock' || s === 'manual-lock' || s === 'notify') return s;
+export function normalizeOverQuotaAction() {
   return 'notify';
 }
 
@@ -312,267 +310,25 @@ function collectUniquePendingNames(...lists) {
 }
 
 /**
- * Evaluate effective client lock state for a member.
- * - Manual `locked` always blocks the bound family account until unlocked or `lock_until` expires.
- * - Manual `unlocked` explicitly exempts the member from `auto-lock` until cleared or `lock_until` expires.
- * - Under global `overQuotaAction === 'auto-lock'`, non-manager members reaching confirmed `over` quota,
- *   or an explicit USD cap are automatically locked. By default substantial provisional usage also locks
- *   until peers sync and dilute the member's share or the pool resets.
- * - `autoLockRequireFullSync` defers all provisional subscription overages, not just low-usage ones.
- *   Each pool is evaluated independently so a pending pool cannot delay a confirmed lock in another.
+ * Pure usage-tracking mode: client locking is completely disabled.
+ * Always returns unlocked so no member is ever blocked or flagged for lock bypass.
  */
-export function evaluateMemberLockState({
-  member = {},
-  settings = {},
-  quotaMode = 'relative',
-  quotaStatus = 'ok',
-  quotaProvisional = false,
-  quotaPct = null,
-  subscriptionUsage = null,
-  pendingMembers = [],
-  capStatus = 'ok',
-  capReason = '',
-  resetAt = null,
-  now = Date.now(),
-} = {}) {
-  const policy = normalizeOverQuotaAction(settings?.overQuotaAction);
-  const rawMode = normalizeMemberLockMode(member?.lock_mode ?? member?.lockMode);
-  const rawUntil = member?.lock_until ?? member?.lockUntil;
-  const parsedUntil = rawUntil !== null && rawUntil !== undefined && rawUntil !== '' ? Number(rawUntil) : NaN;
-  const lockUntil = Number.isFinite(parsedUntil) && parsedUntil > 0 ? Math.round(parsedUntil) : null;
-  const lockExpired = Boolean(lockUntil && lockUntil <= now);
-  const mode = lockExpired ? 'auto' : rawMode;
-  const reason = sanitizeLockReason(member?.lock_reason ?? member?.lockReason ?? '');
-  const rawLockedAt = member?.locked_at ?? member?.lockedAt;
-  const parsedLockedAt = rawLockedAt !== null && rawLockedAt !== undefined && rawLockedAt !== '' ? Number(rawLockedAt) : NaN;
-  const lockedAt = Number.isFinite(parsedLockedAt) && parsedLockedAt > 0 ? Math.round(parsedLockedAt) : null;
-
-  if (mode === 'locked') {
-    return {
-      locked: true,
-      source: 'manual',
-      mode: 'locked',
-      rawMode,
-      reason,
-      until: lockUntil,
-      lockedAt,
-      policy,
-    };
-  }
-
-  if (mode === 'unlocked') {
-    return {
-      locked: false,
-      source: 'exempt',
-      mode: 'unlocked',
-      rawMode,
-      reason,
-      until: lockUntil,
-      lockedAt: null,
-      policy,
-    };
-  }
-
-  const isManager = member?.role === 'manager';
-  if (policy === 'auto-lock' && !isManager) {
-    const hasExplicitMemberCap = Boolean(
-      (Number(member?.daily_cap_usd) || 0) > 0 ||
-        (Number(member?.weekly_cap_usd) || 0) > 0 ||
-        (Number(member?.cycle_cap_usd) || 0) > 0,
-    );
-    // In subscription/pool quota modes, ignore legacy defaultDailyCapUsd ($10) unless the admin set an explicit per-member cap.
-    const confirmedCapOver =
-      capStatus === 'over' && (quotaMode === 'relative' || hasExplicitMemberCap);
-    const isZeroQuota = quotaPct !== null && quotaPct !== undefined && Number(quotaPct) === 0;
-    const fallbackPending = collectUniquePendingNames(pendingMembers, subscriptionUsage?.pendingMembers);
-
-    const hasSubPools = Boolean(
-      quotaMode === 'subscription' &&
-        subscriptionUsage &&
-        (subscriptionUsage.gemini?.available || subscriptionUsage.thirdParty?.available),
-    );
-    if (hasSubPools) {
-      const gPool = subscriptionUsage.gemini;
-      const tpPool = subscriptionUsage.thirdParty;
-      const gAvail = Boolean(gPool?.available);
-      const cAvail = Boolean(tpPool?.available);
-      const awaitingReading = p => p?.quotaStale || p?.quotaVerified === false;
-      const gOver = gAvail && !awaitingReading(gPool) && gPool.status === 'over';
-      const cOver = cAvail && !awaitingReading(tpPool) && tpPool.status === 'over';
-      const gProvisional = Boolean(gPool?.provisional);
-      const cProvisional = Boolean(tpPool?.provisional);
-      // Pools may carry their own share (`quota_pct_gemini` / `quota_pct_3p`); older payloads fall back to the member share.
-      // An unlimited pool is never a reason to lock, so it never counts as a 0% share either.
-      const poolIsZero = (pool) =>
-        pool?.unlimited
-          ? false
-          : pool?.quotaPct !== null && pool?.quotaPct !== undefined
-            ? Number(pool.quotaPct) === 0
-            : isZeroQuota;
-      const gZero = poolIsZero(gPool);
-      const cZero = poolIsZero(tpPool);
-      const allowProvisional = settings.autoLockRequireFullSync !== true;
-      const isPoolUnattributed = (pool) =>
-        Boolean(pool?.unattributedSuspected || pool?.pendingReason === 'no-matching-usage' || pool?.pendingReason === 'unattributed');
-      // Never force-lock an honest member while the pool has unattributed consumption (#29):
-      // substantial-usage provisional locking only applies when waiting strictly on offline peer sync (`coverage`),
-      // or when a 0%-share member directly reported usage on a disallowed pool.
-      const canProvisionalLock = (pool, poolZero) => {
-        if (poolZero) return allowProvisional && isSubstantialProvisionalPoolUsage(pool, { isZeroQuota: true });
-        if (isPoolUnattributed(pool)) return false;
-        return allowProvisional && isSubstantialProvisionalPoolUsage(pool, { isZeroQuota: false });
-      };
-      const gLockable = gOver && (!gProvisional || canProvisionalLock(gPool, gZero));
-      const cLockable = cOver && (!cProvisional || canProvisionalLock(tpPool, cZero));
-      const gDeferred = gOver && !gLockable;
-      const cDeferred = cOver && !cLockable;
-      const deferredPools = [];
-      if (gDeferred) deferredPools.push('gemini');
-      if (cDeferred) deferredPools.push('thirdParty');
-
-      const scopedPending = (...pools) => {
-        const activePools = pools.filter(Boolean);
-        const explicit = collectUniquePendingNames(...activePools.map((p) => p.pendingMembers));
-        if (explicit.length > 0) return explicit;
-        const hasExplicitArrays = activePools.some((p) => Array.isArray(p.pendingMembers));
-        return hasExplicitArrays ? [] : fallbackPending;
-      };
-
-      if (gLockable || cLockable || confirmedCapOver) {
-        const quotaTriggered = gLockable || cLockable;
-        let lockedPools = null;
-        let effectiveResetAt = resetAt;
-        let lockProvisional = false;
-        let lockPendingMembers = [];
-
-        if (quotaTriggered && !confirmedCapOver) {
-          // Scope the lock to the exceeded pool unless the other pool is also a 0% share (nothing left to keep open).
-          // Treat an explicitly unlimited other pool as open even if its gauge has not been reported yet.
-          if ((!gZero || awaitingReading(gPool)) && cLockable && !gLockable && (gAvail || gPool?.unlimited)) {
-            lockedPools = ['thirdParty'];
-            effectiveResetAt = tpPool.resetAt || resetAt;
-            lockProvisional = cProvisional;
-            lockPendingMembers = cProvisional ? scopedPending(tpPool) : [];
-          } else if ((!cZero || awaitingReading(tpPool)) && gLockable && !cLockable && (cAvail || tpPool?.unlimited)) {
-            lockedPools = ['gemini'];
-            effectiveResetAt = gPool.resetAt || resetAt;
-            lockProvisional = gProvisional;
-            lockPendingMembers = gProvisional ? scopedPending(gPool) : [];
-          } else {
-            effectiveResetAt =
-              (gLockable && !cLockable ? gPool.resetAt : cLockable && !gLockable ? tpPool.resetAt : resetAt) ||
-              gPool?.resetAt ||
-              tpPool?.resetAt ||
-              resetAt;
-            lockProvisional = Boolean((gLockable && gProvisional) || (cLockable && cProvisional));
-            lockPendingMembers = lockProvisional
-              ? scopedPending(gLockable && gProvisional ? gPool : null, cLockable && cProvisional ? tpPool : null)
-              : [];
-          }
-        }
-
-        const lockedPoolKey = lockedPools?.length === 1 ? lockedPools[0] : null;
-        const lockedPoolObj = lockedPoolKey === 'gemini' ? gPool : lockedPoolKey === 'thirdParty' ? tpPool : null;
-        const poolQuota = lockedPoolObj
-          ? {
-              poolKey: lockedPoolKey,
-              quotaPct: lockedPoolObj.quotaPct ?? quotaPct ?? null,
-              poolUsedPct: lockedPoolObj.memberPoolPct ?? null,
-              quotaUsedPct: lockedPoolObj.quotaUsedPct ?? null,
-            }
-          : null;
-
-        return {
-          locked: true,
-          source: quotaTriggered ? 'auto-quota' : 'auto-cap',
-          mode: 'auto',
-          rawMode,
-          reason: '',
-          until: quotaTriggered && effectiveResetAt && Number(effectiveResetAt) > now ? Number(effectiveResetAt) : null,
-          lockedAt: null,
-          capReason: confirmedCapOver ? String(capReason || '') : '',
-          ...(lockedPools ? { lockedPools } : {}),
-          ...(poolQuota ? { poolQuota } : {}),
-          ...(lockProvisional ? { provisional: true } : {}),
-          ...(lockProvisional && lockPendingMembers.length ? { pendingMembers: lockPendingMembers } : {}),
-          ...(deferredPools.length ? { deferredPools } : {}),
-          policy,
-        };
-      }
-
-      if (gDeferred || cDeferred) {
-        const deferPending = scopedPending(gDeferred ? gPool : null, cDeferred ? tpPool : null);
-        const unattributedDefer = Boolean((gDeferred && isPoolUnattributed(gPool)) || (cDeferred && isPoolUnattributed(tpPool)));
-        const maxUnattributedPct = Math.max(
-          gDeferred ? Number(gPool?.unattributedPct) || 0 : 0,
-          cDeferred ? Number(tpPool?.unattributedPct) || 0 : 0,
-        );
-        return {
-          locked: false,
-          source: 'none',
-          mode: 'auto',
-          rawMode,
-          reason: '',
-          until: null,
-          lockedAt: null,
-          deferred: true,
-          deferReason: unattributedDefer ? 'unattributed' : 'provisional',
-          deferredPools,
-          ...(maxUnattributedPct > 0 ? { unattributedPct: maxUnattributedPct } : {}),
-          pendingMembers: deferPending,
-          policy,
-        };
-      }
-    } else {
-      const confirmedQuotaOver = quotaStatus === 'over' && !quotaProvisional;
-      if (confirmedQuotaOver || confirmedCapOver) {
-        return {
-          locked: true,
-          source: confirmedQuotaOver ? 'auto-quota' : 'auto-cap',
-          mode: 'auto',
-          rawMode,
-          reason: '',
-          until: confirmedQuotaOver && resetAt && Number(resetAt) > now ? Number(resetAt) : null,
-          lockedAt: null,
-          capReason: confirmedCapOver ? String(capReason || '') : '',
-          policy,
-        };
-      }
-      if (quotaStatus === 'over' && quotaProvisional) {
-        return {
-          locked: false,
-          source: 'none',
-          mode: 'auto',
-          rawMode,
-          reason: '',
-          until: null,
-          lockedAt: null,
-          deferred: true,
-          deferReason: 'provisional',
-          pendingMembers: fallbackPending,
-          policy,
-        };
-      }
-    }
-  }
-
+export function evaluateMemberLockState() {
   return {
     locked: false,
     source: 'none',
     mode: 'auto',
-    rawMode,
+    rawMode: 'auto',
     reason: '',
     until: null,
     lockedAt: null,
-    policy,
+    policy: 'notify',
   };
 }
 
-export function evaluateCapStatus(usedUsd, capUsd, warnPct = 80) {
+export function evaluateCapStatus(usedUsd, capUsd) {
   if (!capUsd || capUsd <= 0) return { pct: 0, status: 'ok' };
   const pct = Math.round((usedUsd / capUsd) * 1000) / 10;
-  if (pct >= 100) return { pct, status: 'over' };
-  if (pct >= warnPct) return { pct, status: 'warn' };
   return { pct, status: 'ok' };
 }
 

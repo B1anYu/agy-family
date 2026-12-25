@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# One-line unified installer for agy-family (IDE + CLI via native /family slash command & Stop hook).
+# One-line unified installer for B1anYu/agy-family (clean Stop-hook-only usage sync, zero context injection).
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/xy-tuoren/agy-family/main/scripts/install.sh | bash -s -- "agyfam://join?d=..."
+#   curl -fsSL https://raw.githubusercontent.com/B1anYu/agy-family/main/scripts/install.sh | bash -s -- "agyfam://join?d=..."
 # Or install without joining immediately:
-#   curl -fsSL https://raw.githubusercontent.com/xy-tuoren/agy-family/main/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/B1anYu/agy-family/main/scripts/install.sh | bash
 
 set -euo pipefail
 
@@ -27,24 +27,9 @@ fi
 
 if [ -z "$REPO_TARBALL" ]; then
   if [ -n "$PINNED_REF" ]; then
-    REPO_TARBALL="https://github.com/xy-tuoren/agy-family/archive/refs/tags/${PINNED_REF}.tar.gz"
+    REPO_TARBALL="https://github.com/B1anYu/agy-family/archive/refs/tags/${PINNED_REF}.tar.gz"
   else
-    LATEST_TAG="$(curl --proto '=https' --tlsv1.2 -fsSL https://api.github.com/repos/xy-tuoren/agy-family/tags?per_page=1 2>/dev/null | node -e '
-      let s = "";
-      process.stdin.on("data", c => s += c);
-      process.stdin.on("end", () => {
-        try {
-          const arr = JSON.parse(s);
-          const tag = Array.isArray(arr) && arr[0] && typeof arr[0].name === "string" ? arr[0].name : "";
-          if (/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag)) process.stdout.write(tag);
-        } catch {}
-      });
-    ' || true)"
-    if [ -n "$LATEST_TAG" ]; then
-      REPO_TARBALL="https://github.com/xy-tuoren/agy-family/archive/refs/tags/${LATEST_TAG}.tar.gz"
-    else
-      REPO_TARBALL="https://github.com/xy-tuoren/agy-family/archive/refs/heads/main.tar.gz"
-    fi
+    REPO_TARBALL="https://github.com/B1anYu/agy-family/archive/refs/heads/main.tar.gz"
   fi
 fi
 

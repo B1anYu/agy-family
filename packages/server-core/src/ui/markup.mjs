@@ -1,8 +1,10 @@
 // Dashboard HTML body shell: topbar, KPI strip, workspace panes, modals, and toast container.
 
+import { AGY_FAMILY_GITHUB_REPO } from '../../../core/src/version.mjs';
 import { SERVER_VERSION } from '../http-utils.mjs';
 
 export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER_VERSION }) {
+  const repoUrl = `https://github.com/${AGY_FAMILY_GITHUB_REPO}`;
   return `<body>
 <div class="top-progress" id="topProgress" aria-hidden="true"><div class="top-progress-bar"></div></div>
 <header class="topbar">
@@ -70,8 +72,10 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
     </div>
     <div class="seg-group" id="sourceFilter">
       <button data-src="all" class="active" data-i18n="srcAll">全部</button>
+      <button data-src="subscription" hidden data-i18n="srcSub">订阅</button>
       <button data-src="desktop" data-i18n="srcIde">桌面 IDE</button>
       <button data-src="cli">CLI</button>
+      <button data-src="byok" hidden>BYOK</button>
       <button data-src="orca" hidden>Orca</button>
       <button data-src="t3code" hidden>T3 Code</button>
       <button data-src="acp" hidden>ACP</button>
@@ -88,7 +92,7 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
     </button>
     <button class="btn btn-ghost" id="langBtn">EN</button>
     <button class="btn btn-ghost" id="themeBtn" aria-label="Toggle theme"></button>
-    <a class="btn btn-ghost" id="githubNavBtn" href="https://github.com/xy-tuoren/agy-family" target="_blank" rel="noopener noreferrer" title="GitHub · xy-tuoren/agy-family" aria-label="GitHub repository">
+    <a class="btn btn-ghost" id="githubNavBtn" href="${repoUrl}" target="_blank" rel="noopener noreferrer" title="GitHub · ${AGY_FAMILY_GITHUB_REPO}" aria-label="GitHub repository">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
         <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
       </svg>
@@ -130,7 +134,7 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
 
     <div class="kpi-card">
       <div class="kpi-head">
-        <span data-i18n="kpiQuota">配额状态</span>
+        <span data-i18n="kpiQuota">成员与设备</span>
         <span class="mono" id="kpiSeatsBadge">0 / 6</span>
       </div>
       <div class="kpi-val-row" id="kpiQuotaMain"></div>
@@ -155,7 +159,7 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
       <div class="panel-load-line" aria-hidden="true"></div>
       <div class="panel-head">
         <div class="panel-title-wrap">
-          <h2 class="panel-h2" data-i18n="membersPanelTitle">成员配额与已上报用量</h2>
+          <h2 class="panel-h2" data-i18n="membersPanelTitle">成员用量与同步状态</h2>
           <span class="panel-caption" id="rulesLine"></span>
         </div>
       </div>
@@ -168,8 +172,8 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
           <thead>
             <tr id="memberTableHead">
               <th class="sortable" data-sort="active"><span data-i18n="colMember">家庭成员</span><span class="sort-ind"></span></th>
-              <th class="col-cap sortable" data-sort="cap"><span data-i18n="colCap">分配份额与进度</span><span class="sort-ind"></span></th>
-              <th class="col-share c sortable active-sort" data-sort="usd"><span data-i18n="colUsd">已上报用量占比</span><span class="sort-ind">↓</span></th>
+              <th class="col-cap sortable" data-sort="cap"><span data-i18n="colCap">周池消耗 / 占比</span><span class="sort-ind"></span></th>
+              <th class="col-share c sortable active-sort" data-sort="usd"><span data-i18n="colUsd">组内占比与参考</span><span class="sort-ind">↓</span></th>
               <th class="col-tok c sortable" data-sort="tokens"><span data-i18n="colTokens">Tokens / 轮次</span><span class="sort-ind"></span></th>
               <th class="col-model c" data-i18n="colMix">主要模型与端</th>
             </tr>
@@ -216,7 +220,7 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
   <footer class="foot">
     <span data-i18n="privacyNote">隐私承诺：客户端仅只读扫描本地 SQLite 数值元数据，绝不上传 Prompt、代码、文件路径或 Google 凭据。</span>
     <span class="foot-right mono">
-      <a class="foot-link" id="footerGithubLink" href="https://github.com/xy-tuoren/agy-family" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a class="foot-link" id="footerGithubLink" href="${repoUrl}" target="_blank" rel="noopener noreferrer">GitHub</a>
       <span aria-hidden="true">·</span>
       <span id="footerVersion">agy-family v${serverVersion} · MIT</span>
     </span>
@@ -258,9 +262,8 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
           <button data-tab="members" class="active"><span data-i18n="tabMembers">家庭成员</span></button>
           <button data-tab="master"><span data-i18n="tabMaster">主号订阅</span></button>
           <button data-tab="snapshots"><span data-i18n="tabSnapshots">历史用量快照</span></button>
-          <button data-tab="rules"><span data-i18n="tabRules">配额与规则</span></button>
+          <button data-tab="rules"><span data-i18n="tabRules">看板设置</span></button>
           <button data-tab="notify"><span data-i18n="tabNotify">通知设置</span></button>
-          <button data-tab="audit"><span data-i18n="tabAudit">防篡改审计</span></button>
         </nav>
       </div>
       <div>
@@ -306,33 +309,23 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
               </select>
             </div>
           </div>
-          <div class="row-2">
-            <div class="field">
-              <label data-i18n="color">标识色</label>
-              <div class="color-row">
-                <div class="color-dots" id="colorPresets">
-                  <button type="button" class="color-dot active" data-pick-color="#f54e00" style="background:#f54e00" aria-label="Cursor Orange"></button>
-                  <button type="button" class="color-dot" data-pick-color="#1f8a65" style="background:#1f8a65" aria-label="Emerald"></button>
-                  <button type="button" class="color-dot" data-pick-color="#3b7dd8" style="background:#3b7dd8" aria-label="Cobalt"></button>
-                  <button type="button" class="color-dot" data-pick-color="#8b5cf6" style="background:#8b5cf6" aria-label="Violet"></button>
-                  <button type="button" class="color-dot" data-pick-color="#c08532" style="background:#c08532" aria-label="Gold"></button>
-                  <button type="button" class="color-dot" data-pick-color="#cf2d56" style="background:#cf2d56" aria-label="Crimson"></button>
-                </div>
-                <span class="color-sep"></span>
-                <span class="color-custom" title="Custom color"><input id="newMemberColor" type="color" value="#f54e00" /></span>
+          <div class="field">
+            <label data-i18n="color">标识色</label>
+            <div class="color-row">
+              <div class="color-dots" id="colorPresets">
+                <button type="button" class="color-dot active" data-pick-color="#f54e00" style="background:#f54e00" aria-label="Cursor Orange"></button>
+                <button type="button" class="color-dot" data-pick-color="#1f8a65" style="background:#1f8a65" aria-label="Emerald"></button>
+                <button type="button" class="color-dot" data-pick-color="#3b7dd8" style="background:#3b7dd8" aria-label="Cobalt"></button>
+                <button type="button" class="color-dot" data-pick-color="#8b5cf6" style="background:#8b5cf6" aria-label="Violet"></button>
+                <button type="button" class="color-dot" data-pick-color="#c08532" style="background:#c08532" aria-label="Gold"></button>
+                <button type="button" class="color-dot" data-pick-color="#cf2d56" style="background:#cf2d56" aria-label="Crimson"></button>
               </div>
-            </div>
-            <div class="field">
-              <div class="quota-field-head">
-                <label for="newQuotaPct" data-i18n="quotaPctLbl">配额比例 (%)</label>
-                <button type="button" class="quota-fill-btn mono" id="newQuotaMaxBtn" style="display:none"></button>
-              </div>
-              <input id="newQuotaPct" class="mono" type="number" min="0" max="100" step="0.5" placeholder="留空自动均分 · 0 = 仅网页端不分配" />
-              <div class="quota-live-hint mono" id="newQuotaLiveHint"></div>
+              <span class="color-sep"></span>
+              <span class="color-custom" title="Custom color"><input id="newMemberColor" type="color" value="#f54e00" /></span>
             </div>
           </div>
           <div class="field">
-            <label data-i18n="emailLbl">家庭组 Google 邮箱（选填 · 默认在看板展示，可在规则中开启脱敏遮挡；切其他号自动免计）</label>
+            <label data-i18n="emailLbl">家庭组 Google 邮箱（选填 · 切个人号自动免计，可在设置中开启页面脱敏）</label>
             <input id="newMemberEmail" class="mono" type="email" autocomplete="off" placeholder="如：alice@gmail.com（留空则不校验账号，服务端绝不存明文）" />
           </div>
           <label class="quota-unlock-check">
@@ -341,13 +334,11 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
           </label>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <button class="btn btn-primary" id="createMemberBtn" data-i18n="genInvite">创建成员并生成邀请码</button>
-            <span id="quotaAllocHint" class="mono" style="font-size:11.5px;color:var(--muted)"></span>
             <span id="createMemberErr" style="font-size:12px;color:var(--danger)"></span>
           </div>
           <div id="newInviteOut" style="display:none" class="invite-box mono"></div>
 
           <div class="sec-h" data-i18n="memberList">已添加成员</div>
-          <div id="adminQuotaSummaryBar" class="quota-budget-box" style="display:none"></div>
           <div id="adminMemberList"></div>
         </div>
 
@@ -385,29 +376,13 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
             <div id="adminSnapshotsPoolTabs"></div>
           </div>
           <div class="wk-snap-intro" data-i18n="snapshotsIntro">
-            系统在每次周额度重置前自动封存 Gemini 与 Claude 各池成员消耗比例；可回看每周明细，或任选一周一键反向生成配额。
+            系统在每次周额度重置前自动封存 Gemini 与 Claude 各池成员实际用量分布，便于回看历史周期消耗趋势。
           </div>
           <div id="adminSnapshotsList" class="wk-snap-list"></div>
         </div>
 
-        <!-- Tab 3: Rules & Notifications -->
+        <!-- Tab 3: Board Settings -->
         <div class="tab-pane" id="pane-rules">
-          <details class="rules-note-bar" id="rulesNoteDetails">
-            <summary>
-              <span class="rules-note-summary-main">
-                <svg class="rules-note-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.4"/>
-                  <path d="M8 7.2V11M8 4.9V5.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-                <span id="rulesNoteSummary" data-i18n="rulesNoteShort">Google 家庭组最多 6 人 · 总额 100% · 支持 0% 仅网页端成员</span>
-              </span>
-              <span class="rules-note-toggle" data-i18n="rulesNoteMore">规则说明</span>
-            </summary>
-            <div class="rules-note-body" data-i18n="rulesNote">
-              遵循 Google 家庭组规则（最多 6 人：1 位主号 + 最多 5 位家庭成员）。成员总额 100%：支持手动指定单人比例，未指定成员自动继承剩余份额；可将仅享受网页端（如 Gemini Web / Google One）、不含 Antigravity 额度的成员设为 0%，不占共享池份额且不阻断校准，一旦误用 Antigravity 将立即标红超额。限额随主号周额度重置自动归零，历史用量永久保留。
-            </div>
-          </details>
-
           <section class="settings-section">
             <div class="settings-section-head" data-i18n="secGeneralSync">基础与同步</div>
             <div class="settings-group">
@@ -425,77 +400,6 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
                 </div>
               </div>
               <div class="settings-inline-hint" id="syncIntervalHint" data-i18n="syncIntervalHint">Stop hook 与 sync --watch 共用（最低 15 秒）。用量和订阅额度同一次上传，未同步前默认 180 秒。</div>
-            </div>
-          </section>
-
-          <section class="settings-section">
-            <div class="settings-section-head" data-i18n="overQuotaActionLbl">超额客户端管控策略（IDE / App / CLI 生效）</div>
-            <div class="settings-group">
-              <input type="hidden" id="setOverQuotaAction" value="notify" />
-              <div class="policy-grid" id="overQuotaActionGrid" role="radiogroup" aria-label="超额客户端管控策略">
-                <button type="button" class="policy-card" role="radio" aria-checked="false" data-policy="notify">
-                  <span class="policy-card-head">
-                    <span class="policy-card-title" data-i18n="policyNotifyTitle">仅提醒通知</span>
-                    <span class="policy-radio-dot" aria-hidden="true"></span>
-                  </span>
-                  <span class="policy-card-desc" data-i18n="policyNotifyDesc">超额发提醒，不自动拦截</span>
-                </button>
-                <button type="button" class="policy-card" role="radio" aria-checked="false" data-policy="auto-lock">
-                  <span class="policy-card-head">
-                    <span class="policy-card-title" data-i18n="policyAutoLockTitle">超额自动锁</span>
-                    <span class="policy-tag" data-i18n="recommendedTag">推荐</span>
-                    <span class="policy-radio-dot" aria-hidden="true"></span>
-                  </span>
-                  <span class="policy-card-desc" data-i18n="policyAutoLockDesc">客户端自动拦截，重置自动恢复</span>
-                </button>
-                <button type="button" class="policy-card" role="radio" aria-checked="false" data-policy="manual-lock">
-                  <span class="policy-card-head">
-                    <span class="policy-card-title" data-i18n="policyManualLockTitle">仅手动锁定</span>
-                    <span class="policy-radio-dot" aria-hidden="true"></span>
-                  </span>
-                  <span class="policy-card-desc" data-i18n="policyManualLockDesc">仅拦截管理员手动锁定的成员</span>
-                </button>
-              </div>
-              <div id="autoLockFullSyncRow" hidden>
-                <label class="setting-row setting-switch-row" for="setAutoLockRequireFullSync">
-                  <span class="setting-row-copy">
-                    <span class="setting-row-title" data-i18n="autoLockFullSyncLbl">用量同步核实后再自动锁定</span>
-                    <span class="setting-row-desc" data-i18n="autoLockFullSyncDesc">仅限订阅模式。开启后，暂估超额只提醒，Gemini 和 Claude 分别核实。设备长期离线会推迟该池的自动锁定，不影响手动锁定和独立费用上限。</span>
-                  </span>
-                  <span class="agf-switch">
-                    <input type="checkbox" role="switch" id="setAutoLockRequireFullSync" class="agf-switch-input" />
-                    <span class="agf-switch-track" aria-hidden="true"><span class="agf-switch-thumb"></span></span>
-                  </span>
-                </label>
-              </div>
-              <div class="settings-inline-hint" data-i18n="overQuotaActionHint">仅作用于家庭组绑定账号（切个人号自动放行、主号/管理员默认豁免）；双池订阅模式下单池超额（如 Claude）仅暂停该池模型，切回仍有额度的池子（如 Gemini）可继续使用；绕过本地拦截继续消耗将触发 lock.bypassed 高危告警。</div>
-            </div>
-          </section>
-
-          <section class="settings-section">
-            <div class="settings-section-head" data-i18n="unlimitedPoolsLbl">不限量周池（仅订阅模式）</div>
-            <div class="settings-group settings-group-list">
-              <label class="setting-row setting-switch-row" for="setUnlimitedGemini">
-                <span class="setting-row-copy">
-                  <span class="setting-row-title" data-i18n="unlimitedGeminiLbl">Gemini 周池不限量</span>
-                  <span class="setting-row-desc" data-i18n="unlimitedPoolDesc">照常统计用量，但不判超额、不提醒、不自动锁（独立费用上限仍生效）</span>
-                </span>
-                <span class="agf-switch">
-                  <input type="checkbox" role="switch" id="setUnlimitedGemini" class="agf-switch-input" />
-                  <span class="agf-switch-track" aria-hidden="true"><span class="agf-switch-thumb"></span></span>
-                </span>
-              </label>
-
-              <label class="setting-row setting-switch-row" for="setUnlimitedClaude">
-                <span class="setting-row-copy">
-                  <span class="setting-row-title" data-i18n="unlimitedClaudeLbl">Claude / 第三方周池不限量</span>
-                  <span class="setting-row-desc" data-i18n="unlimitedPoolDesc">照常统计用量，但不判超额、不提醒、不自动锁（独立费用上限仍生效）</span>
-                </span>
-                <span class="agf-switch">
-                  <input type="checkbox" role="switch" id="setUnlimitedClaude" class="agf-switch-input" />
-                  <span class="agf-switch-track" aria-hidden="true"><span class="agf-switch-thumb"></span></span>
-                </span>
-              </label>
             </div>
           </section>
 
@@ -563,13 +467,10 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
           </section>
 
           <details class="adv-details" id="advancedRulesDetails">
-            <summary id="advancedRulesSummary">高级设置（时区 / 预警 / 离线 / 最低版本门禁 / 一键部署 Hook / 查看密码）</summary>
+            <summary id="advancedRulesSummary">高级设置（时区 / 离线 / 最低版本门禁 / 一键部署 Hook / 查看密码）</summary>
             <div class="adv-details-body">
               <div class="row-2">
-                <div class="field"><label data-i18n="warnPct">份额预警比例 (%)</label><input id="setWarnPct" class="mono" type="number" min="10" max="100" /></div>
                 <div class="field"><label data-i18n="offlineHrs">离线判定 (h)</label><input id="setOfflineHrs" class="mono" type="number" min="1" max="720" /></div>
-              </div>
-              <div class="row-2">
                 <div class="field">
                   <label data-i18n="tzLbl">统计时区</label>
                   <select id="setTimezone">
@@ -581,10 +482,10 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
                     <option value="60">UTC+1 (中欧 CET)</option>
                   </select>
                 </div>
-                <div class="field">
-                  <label data-i18n="viewKeyLbl">家庭组查看密码（留空公开）</label>
-                  <input id="setViewKey" class="mono" placeholder="留空不加密" />
-                </div>
+              </div>
+              <div class="field">
+                <label data-i18n="viewKeyLbl">家庭组查看密码（留空公开）</label>
+                <input id="setViewKey" class="mono" placeholder="留空不加密" />
               </div>
               <div class="field" style="margin-bottom:0">
                 <label data-i18n="minClientVerLbl">最低客户端版本门禁（可选择版本、输入筛选，或跟随最新）</label>
@@ -625,7 +526,7 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
         <!-- Tab 4: Notification Settings -->
         <div class="tab-pane" id="pane-notify">
           <div style="font-size:12px;color:var(--body);background:var(--canvas-soft);border:1px solid var(--hairline);border-radius:var(--r-md);padding:9px 12px;margin-bottom:12px;line-height:1.5" id="notifyIntro" data-i18n="notifyIntro">
-            配置飞书、钉钉、企业微信、Telegram、Discord 或自定义 HTTPS Webhook，在成员配额预警/超额、主号周额度偏低、成员离线或触发防篡改告警时自动推送群通知。
+            配置飞书、钉钉、企业微信、Telegram、Discord 或自定义 HTTPS Webhook，在主号双池额度偏低或成员长期离线时自动推送提醒。
           </div>
           <div class="sec-h" style="margin-top:0" data-i18n="notifySubhead">群通知（Webhook）</div>
           <div class="row-2">
@@ -643,28 +544,16 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
             </div>
             <div class="field"><label>HTTPS Webhook URL</label><input id="setWebhookUrl" class="mono" placeholder="https://..." /></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;margin-bottom:14px;align-items:center">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;margin-bottom:10px;align-items:center">
             <button type="button" class="btn btn-primary" id="saveNotifyBtn" data-i18n="saveNotify">保存通知设置</button>
             <button type="button" class="btn" id="testWebhookBtn" data-i18n="testWebhook">发送测试通知</button>
+            <button type="button" class="btn" id="checkOfflineBtn" data-i18n="checkOffline">立即检查离线</button>
             <span id="notifyMsg" class="msg-line" style="margin:0;color:var(--good)"></span>
           </div>
+          <div id="offlineCheckMsg" class="msg-line" style="margin-top:0;margin-bottom:10px;color:var(--primary)"></div>
 
           <div class="sec-h" data-i18n="alertsTitle">近期通知记录</div>
           <div id="adminAlertsList" class="log-list"></div>
-        </div>
-
-        <!-- Tab 5: Integrity Audit -->
-        <div class="tab-pane" id="pane-audit">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-            <div class="sec-h" data-i18n="integrityTitle" style="margin:0">防篡改审计与离线巡检</div>
-            <div style="display:flex;gap:6px">
-              <button class="btn btn-sm" id="checkOfflineBtn" data-i18n="checkOffline">立即检查离线</button>
-              <button class="btn btn-sm btn-danger" id="clearIntegrityBtn" data-i18n="clearIntegrity">清空记录</button>
-            </div>
-          </div>
-          <div id="offlineCheckMsg" class="msg-line" style="margin-top:0;margin-bottom:8px;color:var(--primary)"></div>
-          <div id="adminAuditDiag"></div>
-          <div id="adminIntegrityList" class="log-list"></div>
         </div>
       </div>
     </div>

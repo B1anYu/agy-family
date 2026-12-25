@@ -1,25 +1,22 @@
-// Comprehensive local & remote health diagnostic for `agy-family doctor` and `/family doctor`.
-// Inspects Node/SQLite runtime, hooks & statusLine chain, conversation DB roots, SHA-256 account
-// attribution alignment, background sync queue / last sync errors, and board reachability.
+// Comprehensive local & remote health diagnostic for `agy-family doctor`.
+// Inspects Node/SQLite runtime, Stop-only auto-sync hook (and flags any upstream injection leftovers),
+// conversation DB roots, SHA-256 account attribution alignment, background sync queue, and board reachability.
 
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   AGY_FAMILY_VERSION,
-  agyCliSettingsPath,
   defaultConversationRoots,
   detectLocalActiveAccountHash,
   formatMasterBindingLabel,
   inspectStatusLineTap,
-  isManagedStatusLineCommand,
   isMasterBindingAmbiguous,
   listMasterConfigs,
   normalizeBaseUrl,
   normalizeSha256Hex,
   readJsonSafe,
   readLocalActiveEmailHint,
-  statusLineChainPath,
 } from '../../core/src/index.mjs';
 import { loadSqliteSync } from '../../core/src/quiet-sqlite-warning.mjs';
 import { readClientMemberships, resolveMembershipStateDir } from './client-state.mjs';
@@ -66,47 +63,40 @@ export async function runFamilyDoctor({
     errors.push('本机 Node.js 缺少内置 node:sqlite（请升级至 Node.js >= 22.13）。');
   }
 
-  // 2. Hooks & statusLine tap
+  // 2. Stop-only hook & upstream injection hygiene check
   const hookInfo = typeof inspectIntegration === 'function' ? inspectIntegration({ home }) : null;
   const tapInfo = inspectStatusLineTap({ home });
-  const chainInfo = readJsonSafe(statusLineChainPath(home));
-  const chainLoop = Boolean(chainInfo?.command && isManagedStatusLineCommand(chainInfo.command));
   const hookEnabled = hookInfo ? Boolean(hookInfo.hookInstalled && hookInfo.hookEnabled) : null;
-  const skillInstalled = hookInfo ? Boolean(hookInfo.skillInstalled) : null;
+  const hasPreInvocation = Boolean(hookInfo?.hasPreInvocation);
+  const skillInstalled = Boolean(hookInfo?.skillInstalled || hookInfo?.legacySkillInstalled);
+  const hasUpstreamLeftover = hasPreInvocation || skillInstalled || Boolean(tapInfo.installed);
 
   checks.push({
     id: 'hooks',
-    ok: hookEnabled !== false && !chainLoop,
+    ok: hookEnabled !== false && !hasUpstreamLeftover,
     hookEnabled,
+    hasPreInvocation,
     skillInstalled,
     statusLineInstalled: Boolean(tapInfo.installed),
-    statusLineChained: Boolean(tapInfo.chained),
     summary: [
-      hookEnabled === null ? 'Hook: 未检查' : `/family 钩子: ${hookEnabled ? '已启用' : '未启用'}`,
-      skillInstalled === null ? '' : `Skill: ${skillInstalled ? '已安装' : '未安装'}`,
-      `statusLine: ${tapInfo.installed ? (tapInfo.chained ? '已激活（链式共存）' : '已激活') : '未安装'}`,
-    ]
-      .filter(Boolean)
-      .join(' · '),
+      hookEnabled === null ? 'Stop 钩子: 未检查' : `Stop 自动同步钩子: ${hookEnabled ? '已启用' : '未启用'}`,
+      hasUpstreamLeftover ? '检测到上游遗留注入（运行 agy-family hook on 清理）' : '零上下文注入: 干净',
+    ].join(' · '),
   });
-  if (chainLoop) {
-    warnings.push('statusline-chain.json 指向了受管自身命令（已自动防递归，可运行 agy-family hook on 重新修复）。');
+  if (hasPreInvocation) {
+    warnings.push('hooks.json 中存在旧版 PreInvocation 钩子残留，请运行 agy-family hook on 自动清理。');
   }
-  if (tapInfo.installed && !tapInfo.enabled) {
-    warnings.push('statusLine 钩子当前处于禁用状态（可能因旧版路径引号错误被自动停用，运行 agy-family hook on 即可修复并重新开启）。');
-  } else if (process.platform === 'win32') {
-    const rawSlCmd = tapInfo.installed
-      ? String(readJsonSafe(agyCliSettingsPath(home))?.statusLine?.command || '')
-      : '';
+  if (skillInstalled) {
+    warnings.push('检测到旧版 /family SKILL.md 残留，请运行 agy-family hook on 自动清理。');
+  }
+  if (tapInfo.installed) {
+    warnings.push('检测到旧版受管 statusLine 注入，请运行 agy-family hook on 还原干净的 settings.json。');
+  }
+  if (process.platform === 'win32') {
     const rawHooks = hookInfo?.hooksFile ? readJsonSafe(hookInfo.hooksFile)?.['agy-family'] : null;
-    const hasQuotedHook =
-      rawSlCmd.includes('"') ||
-      Boolean(
-        rawHooks &&
-          [...(rawHooks.PreInvocation || []), ...(rawHooks.Stop || [])].some((h) =>
-            String(h?.command || '').includes('"'),
-          ),
-      );
+    const hasQuotedHook = Boolean(
+      rawHooks && (rawHooks.Stop || []).some((h) => String(h?.command || '').includes('"')),
+    );
     if (hasQuotedHook) {
       warnings.push('检测到旧版带双引号的 Windows 钩子命令（与 nvm/含空格路径冲突），请运行 agy-family hook on 升级为零引号 .cmd 启动器。');
     }
@@ -161,7 +151,7 @@ export async function runFamilyDoctor({
     );
   }
   if (memberships.length > 0 && hookEnabled === false) {
-    warnings.push('已加入家庭组但本地 /family 自动同步钩子未启用（运行 agy-family hook on 恢复）。');
+    warnings.push('已加入家庭组但本地 Stop 自动同步钩子未启用（运行 agy-family hook on 恢复，或使用 agy-family sync --watch / 定时任务）。');
   }
 
   // 5. Per-membership queue, last error, version lock, and optional live /health check
@@ -172,7 +162,6 @@ export async function runFamilyDoctor({
     const queueState = inspectPendingSyncQueue({ home, stateDir, now });
     const activeErr = resolveActiveSyncError(home, stateDir);
     const lastRes = readJsonSafe(join(stateDir, 'last-result.json'));
-    const lockSnap = readJsonSafe(join(stateDir, 'lock-state.json'));
     const expectedHash = normalizeSha256Hex(m.expectedEmailHash || '');
     const accountStatus = !expectedHash
       ? 'unbound'
@@ -231,7 +220,6 @@ export async function runFamilyDoctor({
       memberName: m.memberName || '',
       accountStatus,
       lastSyncedAt: Number(lastRes?.localSavedAt || lastRes?.syncedAt || 0) || null,
-      locked: Boolean(lockSnap?.lock?.locked),
       blockedByMinVersion: Boolean(lastRes?.blockedByMinVersion),
       pendingQueue: queueState,
       lastSyncError: activeErr,

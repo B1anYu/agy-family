@@ -124,7 +124,7 @@ export async function buildBoardPayload(
   } = {},
 ) {
   const settings = preloadedSettings || (await loadSettings(db, envDefaults));
-  const sourceFilter = USAGE_SOURCES.includes(source) ? source : 'all';
+  const sourceFilter = source === 'subscription' || USAGE_SOURCES.includes(source) ? source : 'all';
   const offsetMs = (Number(settings.timezoneOffsetMin) || 0) * 60 * 1000;
   const win = getPeriodWindow(period, {
     now,
@@ -386,7 +386,11 @@ export async function buildBoardPayload(
     }
 
     const src = normalizeUsageSource(b.source);
-    if (sourceFilter !== 'all' && src !== sourceFilter) continue;
+    if (sourceFilter === 'subscription') {
+      if (src === 'byok') continue;
+    } else if (sourceFilter !== 'all' && src !== sourceFilter) {
+      continue;
+    }
 
     const inHourly = hourlyMap.has(b.bucket_hour_ms);
     const inTrend = b.bucket_hour_ms >= trendStartMs && b.bucket_hour_ms <= trendEndMs;

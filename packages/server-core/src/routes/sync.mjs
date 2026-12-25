@@ -658,7 +658,7 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
         const qMult = lookupQuotaMultiplier(nb.model, {
           quotaMultipliers: settings.quotaMultipliers || null,
         }).multiplier;
-        if (curTok >= prevTok + 1000 || deltaUsd * qMult >= 0.05) {
+        if (nb.source !== 'byok' && (curTok >= prevTok + 1000 || deltaUsd * qMult >= 0.05)) {
           const pk = classifyQuotaPoolForModel(normalizeModelName(nb.model));
           if (pk) increasedPools.add(pk);
         }
@@ -1089,93 +1089,8 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
       }
     }
 
-    // Detect locked member bypassing local client PreInvocation hook (3-min grace after lock activation)
-    let lockBypassSummary = '';
-    if (
-      accountStatus !== 'mismatch' &&
-      addedSteps >= 1 &&
-      (addedUsd >= 0.05 || addedTokens >= 2000)
-    ) {
-      const LOCK_BYPASS_GRACE_MS = 3 * 60_000;
-      const rawLockMode = normalizeMemberLockMode(member.lock_mode);
-      const lockUntilMs = Number(member.lock_until) || null;
-      const manualLockedNow = rawLockMode === 'locked' && (!lockUntilMs || lockUntilMs > now);
-      const manualUnlockedNow = rawLockMode === 'unlocked' && (!lockUntilMs || lockUntilMs > now);
-      const lockedAtMs = Number(member.locked_at) || 0;
-      let bypassKindLabel = '';
-
-      if (
-        manualLockedNow &&
-        (!lockedAtMs || (now >= lockedAtMs + LOCK_BYPASS_GRACE_MS && maxIncreasedBucketHour + 3_600_000 > lockedAtMs))
-      ) {
-        bypassKindLabel = '管理员手动锁定';
-      } else if (
-        !manualUnlockedNow &&
-        member.role !== 'manager' &&
-        normalizeOverQuotaAction(settings.overQuotaAction) === 'auto-lock' &&
-        prevMemberLastSeenAt > 0 &&
-        now - prevMemberLastSeenAt >= LOCK_BYPASS_GRACE_MS &&
-        maxIncreasedBucketHour + 3_600_000 > now - 2 * 3_600_000
-      ) {
-        const preRaw = {};
-        const preBoard = await buildBoardPayload(db, {
-          period: 'today',
-          envDefaults,
-          now,
-          preloadedSettings: settings,
-          outRaw: preRaw,
-        });
-        const preMember = (preBoard.members || []).find((m) => m.id === member.id) || null;
-        const preCaps =
-          preRaw.capsByMemberId?.get(member.id) ||
-          computeMemberCapsFromBuckets(preRaw.buckets || [], member, settings, now);
-        const preLock = evaluateMemberLockState({
-          member,
-          settings,
-          quotaMode: preBoard.summary.quotaMode,
-          quotaStatus: preMember ? preMember.quotaStatus : 'ok',
-          quotaProvisional: Boolean(preMember?.quotaProvisional),
-          quotaPct: preMember ? preMember.quotaPct : null,
-          subscriptionUsage: preMember?.subscriptionUsage || null,
-          capStatus: preCaps.capStatus,
-          capReason: preCaps.capReason,
-          resetAt: preBoard.summary.quotaResetAt || null,
-          now,
-        });
-        if (preLock.locked) {
-          const scopedPools = Array.isArray(preLock.lockedPools) && preLock.lockedPools.length > 0 ? preLock.lockedPools : null;
-          if (!scopedPools || bypassHasUnclassified || scopedPools.some((p) => bypassIncreasedPools.has(p))) {
-            const poolScopeLabel = scopedPools?.length === 1
-              ? (scopedPools[0] === 'thirdParty' ? 'Claude ' : 'Gemini ')
-              : '';
-            bypassKindLabel = preLock.source === 'auto-cap' ? '超限自动锁定' : `${poolScopeLabel}超额自动锁定`;
-          }
-        }
-      }
-
-      if (bypassKindLabel) {
-        const recentBypass = await db.get(
-          `SELECT id FROM integrity_events WHERE member_id = ? AND device_id = ? AND kind = 'lock.bypassed' AND detected_at >= ? LIMIT 1`,
-          [member.id, deviceId, now - 6 * 3_600_000],
-        );
-        if (!recentBypass) {
-          lockBypassSummary = `${member.name} 的设备 #${deviceId.slice(-4)} 在处于「${bypassKindLabel}」状态期间仍新增消费（+${addedSteps} 轮 / +$${roundUsd(addedUsd).toFixed(2)}），疑似手动禁用/删除了本地 Hook 绕过客户端锁定，或通过未安装 Hook 的入口继续使用。`;
-          writeStmts.push({
-            sql: 'INSERT INTO integrity_events (id, member_id, member_name, device_id, kind, severity, summary, detected_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            params: [
-              randomId('int'),
-              member.id,
-              member.name,
-              deviceId,
-              'lock.bypassed',
-              'high',
-              lockBypassSummary.slice(0, 400),
-              now,
-            ],
-          });
-        }
-      }
-    }
+    // Pure usage-tracking mode: client lock & lock.bypassed enforcement removed.
+    const lockBypassSummary = '';
 
     if (rebaselinedDownward) {
       await invalidateWeeklyBaselines(db, writeStmts, now);
@@ -1283,19 +1198,6 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
         fetchFn,
       });
     }
-    if (lockBypassSummary) {
-      await sendDedupedAlert({
-        db,
-        alertKey: `integrity:lock-bypass:${member.id}:${deviceId}:${syncDayKey}`,
-        kind: 'integrity.lock_bypassed',
-        title: `[${settings.boardTitle}] 被锁定成员绕过客户端拦截继续使用`,
-        message: lockBypassSummary,
-        settings,
-        payload: { memberId: member.id, memberName: member.name, deviceId, addedSteps, addedUsd: roundUsd(addedUsd) },
-        now,
-        fetchFn,
-      });
-    }
 
     const todayRaw = {};
     let todayBoard = await buildBoardPayload(db, {
@@ -1372,89 +1274,7 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
       todayMember?.subscriptionUsage?.[todayMember?.limitingQuotaPool || 'gemini']?.resetAt ||
       todayBoard.summary.quotaResetAt ||
       null;
-    const effectiveMemberLock = evaluateMemberLockState({
-      member,
-      settings,
-      quotaMode: todayBoard.summary.quotaMode,
-      quotaStatus: todayMember ? todayMember.quotaStatus : 'ok',
-      quotaProvisional: Boolean(todayMember?.quotaProvisional),
-      quotaPct: todayMember ? todayMember.quotaPct : null,
-      subscriptionUsage: todayMember?.subscriptionUsage || null,
-      capStatus: capSnap.capStatus,
-      capReason: capSnap.capReason,
-      resetAt: syncResetAt,
-      now,
-    });
-
-    // Fire deduped cap alerts across daily, weekly, and cycle scopes
-    const capAlerts = [
-      {
-        status: capSnap.dailyStatus,
-        scope: 'daily',
-        keySuffix: capSnap.dateKey,
-        labelZh: '日约定上限',
-        used: capSnap.dailyUsedUsd,
-        cap: capSnap.dailyCapUsd,
-        pct: capSnap.dailyPct,
-      },
-      {
-        status: capSnap.weeklyStatus,
-        scope: 'weekly',
-        keySuffix: capSnap.weekKey,
-        labelZh: '近 7 天约定上限',
-        used: capSnap.weeklyUsedUsd,
-        cap: capSnap.weeklyCapUsd,
-        pct: capSnap.weeklyPct,
-      },
-      {
-        status: capSnap.cycleStatus,
-        scope: 'cycle',
-        keySuffix: capSnap.cycleKey,
-        labelZh: '本周期约定上限',
-        used: capSnap.cycleUsedUsd,
-        cap: capSnap.cycleCapUsd,
-        pct: capSnap.cyclePct,
-      },
-    ];
-
-    for (const ca of capAlerts) {
-      if (ca.status !== 'over' && ca.status !== 'warn') continue;
-      const isOver = ca.status === 'over';
-      const capLockNote =
-        isOver && effectiveMemberLock.locked && effectiveMemberLock.source === 'auto-cap'
-          ? '（已自动在客户端锁定该成员）'
-          : '';
-      await sendDedupedAlert({
-        db,
-        alertKey: `cap:${ca.scope}:${member.id}:${ca.keySuffix}:${ca.status}`,
-        kind: `cap.${ca.scope}.${ca.status}`,
-        title: `[${settings.boardTitle}] ${ca.labelZh}${isOver ? '已超' : '预警'}`,
-        message: `${member.name} ${ca.labelZh}已消耗 $${ca.used.toFixed(2)} / $${ca.cap.toFixed(2)} (${ca.pct}%)${capLockNote}`,
-        settings,
-        payload: { memberName: member.name, scope: ca.scope, ...capSnap },
-        now,
-        fetchFn,
-      });
-    }
-
-    // Fire deduped percentage-quota alert when subscription / pool / custom quota triggers warn or over
-    // In subscription mode, when a fresh quota snapshot arrives, evaluate all active members so idle
-    // members pushed over their weekly share are alerted immediately without waiting for their own sync.
-    const quotaAlertTargets = isSubQuotaMode && (masterQuotaUpdated || usageThroughAt !== null)
-      ? (todayBoard.members || [])
-      : todayMember
-        ? [todayMember]
-        : [];
-    await maybeAlertMemberQuotaThresholds({
-      db,
-      todayBoard,
-      targetMembers: quotaAlertTargets,
-      settings,
-      dateKey: capSnap.dateKey,
-      weekKey: capSnap.weekKey,
-      now,
-      fetchFn,
-    });
+    const effectiveMemberLock = evaluateMemberLockState();
 
     // Legacy uploaders withhold coverage after any incomplete ACK, even on their final batch.
     const finalBatch = body.incompleteSync === undefined

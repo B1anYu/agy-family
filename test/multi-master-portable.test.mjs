@@ -244,13 +244,16 @@ test('multi-master portable: handleStop batches multiple due unjoined boards int
     '--after-turn',
   ]);
 
-  // /family ls reports unfrozen v1 with 2 hosts as 待确认
+  // handlePreInvocation is strictly a no-op (zero model-context injection), while CLI `ls --offline` reports unfrozen v1 as 待确认
   const homeLs = makeTempHome(t, 'agf-port-ls-');
   upsertHostEntry({ id: 'board-x', url: 'https://board-x.example', adminKey: 'k-x' }, { home: homeLs });
   upsertHostEntry({ id: 'board-y', url: 'https://board-y.example', adminKey: 'k-y' }, { home: homeLs });
   writeFileSync(masterConfigPath(homeLs), JSON.stringify({ emailHash: HASH_X, maskedEmail: 'ma***@example.test', boundAt: 1000 }));
   const resp = await handlePreInvocation({ invocationNum: 0, lastUserInput: '/family ls' }, { home: homeLs, cliPath: CLI });
-  assert.match(JSON.stringify(resp || {}), /待确认/);
+  assert.deepEqual(resp, {});
+  const lsOut = await runCli(homeLs, ['ls', '--offline']);
+  assert.equal(lsOut.ok, true);
+  assert.match(lsOut.stdout, /待确认/);
 });
 
 test('multi-master portable: CLI rejects invalid URLs, respects host unlink --group, and guards master unlink/sync flags', async (t) => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command Docker deployment for agy-family (no git clone required).
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/xy-tuoren/agy-family/main/scripts/docker-deploy.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/B1anYu/agy-family/main/scripts/docker-deploy.sh | bash
 # Optional env vars:
 #   AGY_FAMILY_DIR=~/agy-family PORT=8787 BOARD_TITLE="My Family Board" PUBLIC_BASE_URL=https://...
 
@@ -13,7 +13,7 @@ BIND_HOST="${BIND_HOST:-127.0.0.1}"
 BOARD_TITLE="${BOARD_TITLE:-Antigravity Family Board}"
 PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-}"
 TRUST_PROXY="${TRUST_PROXY:-}"
-IMAGE="${AGY_FAMILY_IMAGE:-ghcr.io/xy-tuoren/agy-family:latest}"
+IMAGE="${AGY_FAMILY_IMAGE:-ghcr.io/b1anyu/agy-family:latest}"
 
 # Strip CR/LF from user-supplied env vars to prevent .env / YAML injection
 sanitize_line() { printf '%s' "$1" | tr -d '\r\n'; }

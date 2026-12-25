@@ -1,9 +1,12 @@
 {
-  "name": "agy-family",
-  "version": "0.7.25",
-  "description": "Zero-privacy-leak transparent usage dashboard, /family slash command, and fair-use budget guardrail for Google One / Antigravity family groups.",
+  "name": "@b1anyu/agy-family",
+  "version": "0.8.0",
+  "description": "Zero-privacy-leak, zero-context-injection transparent usage dashboard for Google One / Antigravity family groups.",
   "license": "MIT",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "agy-family": "packages/cli/bin/agy-family.mjs"
   },
@@ -15,21 +18,20 @@
     "packages/server-node/src/",
     "packages/worker/src/",
     "packages/worker/migrations/",
-    "skills/",
     "wrangler.jsonc",
     "README.md",
     "README.en.md",
     "LICENSE"
   ],
-  "author": "xy-tuoren",
+  "author": "B1anYu",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xy-tuoren/agy-family.git"
+    "url": "git+https://github.com/B1anYu/agy-family.git"
   },
   "bugs": {
-    "url": "https://github.com/xy-tuoren/agy-family/issues"
+    "url": "https://github.com/B1anYu/agy-family/issues"
   },
-  "homepage": "https://github.com/xy-tuoren/agy-family#readme",
+  "homepage": "https://github.com/B1anYu/agy-family#readme",
   "keywords": [
     "antigravity",
     "google-one",
@@ -37,7 +39,7 @@
     "ai-usage",
     "quota",
     "cli",
-    "fair-use"
+    "usage-tracking"
   ],
   "engines": {
     "node": ">=22.13.0"

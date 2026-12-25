@@ -12,8 +12,8 @@ import { loadSqliteAsync } from './quiet-sqlite-warning.mjs';
 import { isHostedUsageSource } from './usage-sources.mjs';
 import { readSqliteFileWithWal } from './wal.mjs';
 
-// Version 8 also tracks the original session of each inherited native step.
-export const SCAN_CACHE_VERSION = 8;
+// Version 9 tags step-level BYOK usage (`f[9].8` responseId without sessionID) and decodes BYOK Gemini 4 Neon enums (1467/1468).
+export const SCAN_CACHE_VERSION = 9;
 
 // Include main model turns (`step_type = 15`) and context compaction/summarization LLM calls (`step_type = 23`)
 // across completed (3), context-compacted/cleared (5), cancelled (6), and error-with-usage (7) statuses.
@@ -154,7 +154,13 @@ function reconcileSource(scope, files, previous, rootByDir, nativeCopies) {
   const source = targets[0].source;
   const native = !isHostedUsageSource(source);
   // Only Orca supports migrating existing native conversations into a hosted store.
-  const allowed = scope === 'orca' ? new Set(['desktop', 'cli', 'orca']) : new Set([source]);
+  // CLI/desktop stores can mix Google OAuth and BYOK steps inside a single conversation .db.
+  const allowed =
+    scope === 'orca'
+      ? new Set(['desktop', 'cli', 'byok', 'orca'])
+      : native
+        ? new Set([source, 'byok'])
+        : new Set([source]);
   const origin = new Map();
   const live = new Set();
   const legacy = new Map();
@@ -435,7 +441,10 @@ export async function scanLocalUsage({
 
   for (const { source, dir, authDir = dir, rootId = '' } of orderedRoots) {
     const isHosted = isHostedUsageSource(source);
-    const matchesFilter = sourceFilter === 'all' || source === sourceFilter;
+    const matchesFilter =
+      sourceFilter === 'all' ||
+      source === sourceFilter ||
+      (sourceFilter === 'byok' && !isHosted);
     // Under bound mode, inspect hosted roots even on filtered scans so excluded hosted DBs
     // (non-oauth, other-account, or skipped unverified/Orca) reserve their inodes in seenFileIds
     // and cannot leak through hard links into a native root.

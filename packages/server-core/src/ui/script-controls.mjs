@@ -600,15 +600,6 @@ function markRulesDirty() {
 }
 
 function syncRulesControlsUi() {
-  const policyVal = document.getElementById('setOverQuotaAction')?.value || 'notify';
-  const fullSyncRow = document.getElementById('autoLockFullSyncRow');
-  if (fullSyncRow) fullSyncRow.hidden = policyVal !== 'auto-lock';
-  document.querySelectorAll('#overQuotaActionGrid .policy-card').forEach((btn) => {
-    const active = btn.getAttribute('data-policy') === policyVal;
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-checked', active ? 'true' : 'false');
-  });
-
   const accessVal = document.getElementById('setAccessMode')?.value === 'public' ? 'public' : 'cli-only';
   document.querySelectorAll('#accessModeSeg .seg-pick-btn').forEach((btn) => {
     const active = btn.getAttribute('data-access') === accessVal;
@@ -652,35 +643,6 @@ function syncRulesControlsUi() {
 }
 
 (function bindRulesPanelControls() {
-  const policyGrid = document.getElementById('overQuotaActionGrid');
-  const policyInput = document.getElementById('setOverQuotaAction');
-  if (policyGrid && policyInput) {
-    const cards = () => Array.from(policyGrid.querySelectorAll('.policy-card'));
-    policyGrid.addEventListener('click', (e) => {
-      const btn = e.target.closest('.policy-card');
-      if (!btn) return;
-      const next = btn.getAttribute('data-policy') || 'notify';
-      if (policyInput.value !== next) {
-        policyInput.value = next;
-        syncRulesControlsUi();
-        markRulesDirty();
-      }
-    });
-    policyGrid.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const list = cards();
-      const idx = list.indexOf(document.activeElement);
-      if (idx < 0) return;
-      e.preventDefault();
-      const nextIdx = (idx + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
-      const target = list[nextIdx];
-      target.focus();
-      policyInput.value = target.getAttribute('data-policy') || 'notify';
-      syncRulesControlsUi();
-      markRulesDirty();
-    });
-  }
-
   const accessSeg = document.getElementById('accessModeSeg');
   const accessInput = document.getElementById('setAccessMode');
   if (accessSeg && accessInput) {
@@ -704,11 +666,8 @@ function syncRulesControlsUi() {
     syncRulesControlsUi();
     markRulesDirty();
   });
-  ['setUnlimitedGemini', 'setUnlimitedClaude'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('change', markRulesDirty);
-  });
 
-  ['setBoardTitle', 'setSyncInterval', 'setAutoLockRequireFullSync', 'setWarnPct', 'setOfflineHrs', 'setTimezone', 'setViewKey', 'setMinClientVer'].forEach((id) => {
+  ['setBoardTitle', 'setSyncInterval', 'setOfflineHrs', 'setTimezone', 'setViewKey', 'setMinClientVer'].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener('input', markRulesDirty);
@@ -1463,16 +1422,6 @@ document.getElementById('createMemberBtn').addEventListener('click', async () =>
   const errEl = document.getElementById('createMemberErr');
   if (errEl) errEl.textContent = '';
   if (!name) return;
-  const rawQuota = document.getElementById('newQuotaPct').value.trim();
-  if (typeof evaluateQuotaDraft === 'function') {
-    const draft = evaluateQuotaDraft(rawQuota, null);
-    if (!draft.valid) {
-      if (typeof syncNewMemberQuotaHint === 'function') syncNewMemberQuotaHint();
-      if (errEl) errEl.textContent = draft.text;
-      return;
-    }
-  }
-  const quotaPct = rawQuota === '' ? null : Number(rawQuota);
   const rawEmail = (document.getElementById('newMemberEmail')?.value || '').trim();
   const usageSinceNow = Boolean(document.getElementById('newMemberUsageSinceNow')?.checked);
   await withBtnLoading(btn, async () => {
@@ -1483,13 +1432,11 @@ document.getElementById('createMemberBtn').addEventListener('click', async () =>
           name,
           role: document.getElementById('newMemberRole').value,
           color: document.getElementById('newMemberColor').value,
-          quotaPct,
           ...(rawEmail ? { email: rawEmail } : {}),
           ...(usageSinceNow ? { usageSince: 'now' } : {}),
         }),
       });
       document.getElementById('newMemberName').value = '';
-      document.getElementById('newQuotaPct').value = '';
       if (document.getElementById('newMemberEmail')) document.getElementById('newMemberEmail').value = '';
       if (document.getElementById('newMemberUsageSinceNow')) document.getElementById('newMemberUsageSinceNow').checked = false;
       showInvite(res.inviteUri, res.member.name);
@@ -1511,16 +1458,10 @@ document.getElementById('saveSettingsBtn').addEventListener('click', async () =>
         method: 'PATCH',
         body: JSON.stringify({
           boardTitle: document.getElementById('setBoardTitle').value.trim(),
-          overQuotaAction: document.getElementById('setOverQuotaAction')?.value || 'notify',
-          autoLockRequireFullSync: Boolean(document.getElementById('setAutoLockRequireFullSync')?.checked),
+          overQuotaAction: 'notify',
           boardAccessMode: document.getElementById('setAccessMode')?.value === 'cli-only' ? 'cli-only' : 'public',
           maskPublicEmail: Boolean(document.getElementById('setMaskEmail')?.checked),
           maskPublicIp: Boolean(document.getElementById('setMaskIp')?.checked),
-          unlimitedQuotaPools: [
-            ...(document.getElementById('setUnlimitedGemini')?.checked ? ['gemini'] : []),
-            ...(document.getElementById('setUnlimitedClaude')?.checked ? ['thirdParty'] : []),
-          ],
-          warnPct: Number(document.getElementById('setWarnPct').value),
           offlineAlertHours: Number(document.getElementById('setOfflineHrs').value),
           syncIntervalSeconds: Number(document.getElementById('setSyncInterval').value),
           timezoneOffsetMin: Number(document.getElementById('setTimezone').value),

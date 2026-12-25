@@ -101,17 +101,18 @@ test('stale or unverified weekly data cannot lock a member, while a current conf
   const quota = { remainingFraction: 0.2, resetTime: new Date(start + 5 * 24 * hour).toISOString() };
   await master({ 'gemini-weekly': quota, '3p-weekly': quota });
   const current = async () => (await board()).members.find((m) => m.id === member.id);
-  assert.equal((await current()).lock.locked, true);
+  // Pure usage-tracking mode: locking is always disabled even on confirmed high pool usage.
+  assert.equal((await current()).lock.locked, false);
   setTime(start + 3 * hour);
   assert.equal((await current()).lock.locked, false);
   assert.equal((await board()).summary.quotaWindows.find((w) => w.pool === '3p-weekly').reason, 'stale-quota');
   await master({ 'gemini-weekly': quota });
-  assert.deepEqual((await current()).lock.lockedPools, ['gemini']);
+  assert.equal((await current()).lock.locked, false);
   // An old, unlabeled admin payload has no evidence of ownership.
   await request('/api/admin/master-quota', { buckets: { '3p-weekly': quota } });
   assert.equal((await board()).masterSubscriptionQuota.windowVerified['3p-weekly'], false);
   assert.equal((await board()).summary.quotaWindows.find((w) => w.pool === '3p-weekly').reason, 'unverified-quota');
-  assert.deepEqual((await current()).lock.lockedPools, ['gemini']);
+  assert.equal((await current()).lock.locked, false);
 });
 
 test('an authenticated dashboard refresh is single-use, expires offline and exposes only safe status', async (t) => {

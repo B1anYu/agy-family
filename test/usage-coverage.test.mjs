@@ -125,8 +125,7 @@ test('two members: an offline final turn within the interval is recovered, count
   const alerts = () => db.all("SELECT kind FROM alert_log WHERE kind='quota.subscription.over'");
   assert.equal((await alerts()).length, 0);
   const slash = await handlePreInvocation({ lastUserInput: '/family', invocationNum: 0 }, { home, fetchFn: fetchBoard });
-  assert.equal(slash.terminationBehavior, 'terminate');
-  assert.match(slash.injectSteps[0].errorMessage.userMessage, /待核对.*8 个百分点/);
+  assert.deepEqual(slash, {});
 
   await drain();
   const done = await board();
@@ -135,12 +134,13 @@ test('two members: an offline final turn within the interval is recovered, count
   assert.deepEqual(posted, [[1], [2]]);
   assert.equal(attempts, 3);
   assert.deepEqual([done.summary.totalTokens, done.summary.totalSteps, b.steps], [8000, 3, 2]);
-  assert.deepEqual([a.poolUsedPct, a.quotaStatus, b.poolUsedPct], [21, 'over', 7]);
+  assert.deepEqual([a.poolUsedPct, a.quotaStatus, b.poolUsedPct], [21, 'ok', 7]);
   assert.ok(b.recentDevices[0].usageThroughAt >= window.observedAt);
-  assert.equal((await alerts()).length, 1, 'the last device triggers an alert for the idle manager');
+  // Pure usage-tracking mode: never fires per-member over-quota alerts.
+  assert.equal((await alerts()).length, 0);
   await drain();
   assert.equal(attempts, 3);
-  assert.equal((await alerts()).length, 1);
+  assert.equal((await alerts()).length, 0);
 });
 
 test('failed reads, restricted scans, and changed but unreadable cached DBs cannot establish coverage', async (t) => {

@@ -134,6 +134,7 @@ export async function buildSyncPayload({
   home,
   roots = null,
   sourceFilter = 'all',
+  excludeByok = false,
   reader = null,
   fileCache = null,
   syncedHashes = null,
@@ -213,7 +214,8 @@ export async function buildSyncPayload({
     usageSince !== null && usageSince !== undefined && Number.isFinite(Number(usageSince)) && Number(usageSince) > 0
       ? toHourBucketMs(Number(usageSince))
       : null;
-  const allBuckets = aggregateHourlyBuckets(scan.entries, { sinceMs, now: startNow, preserveSurface: true });
+  const rawEntries = excludeByok ? (scan.entries || []).filter((e) => e?.source !== 'byok') : scan.entries;
+  const allBuckets = aggregateHourlyBuckets(rawEntries, { sinceMs, now: startNow, preserveSurface: true });
 
   const detected =
     activeEmailHash !== null && activeEmailHash !== undefined
@@ -252,6 +254,7 @@ export async function buildSyncPayload({
   const activeBySource = { ...(detected.bySource || {}) };
   if (cleanExpected) {
     const cliFallback = detected.bySource?.cli || (detected.emailHash === cleanExpected ? cleanExpected : null);
+    activeBySource.byok = cliFallback;
     for (const src of USAGE_SOURCES) {
       if (!isHostedUsageSource(src)) continue;
       if (verifiedHosted.includes(src)) {

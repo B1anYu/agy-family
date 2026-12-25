@@ -319,7 +319,18 @@ async function refreshFromAgy(options) {
       loginHash = hint.emailHash;
     }
     if (expected && loginHash !== expected) return failure('account-mismatch');
-    return await probeLiveQuotaViaAgyCli({ ...options, loginHash, force: !automatic });
+    const probed = await probeLiveQuotaViaAgyCli({ ...options, loginHash, force: !automatic });
+    if (probed.captured) return probed;
+    if (
+      automatic &&
+      ['python3-not-found', 'powershell-not-found', 'unsupported-platform', 'probe-timeout', 'no-quota-output'].includes(
+        probed.reason,
+      )
+    ) {
+      const usageRes = await refreshOfficialQuota(options);
+      if (usageRes.captured) return usageRes;
+    }
+    return probed;
   } catch {
     return failure('agy-unavailable');
   }

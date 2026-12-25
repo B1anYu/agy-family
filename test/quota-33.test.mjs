@@ -175,7 +175,8 @@ test('master status explains a missing agy and still shows bound account, hooks 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Official agy.*agy-not-found.*AGY_BIN/);
   assert.match(result.stdout, /Bound Account.*fa\*\*\*@example\.invalid/);
-  assert.match(result.stdout, /IDE Stop/);
+  assert.match(result.stdout, /Stop Hook/);
+  assert.match(result.stdout, /statusLine.*untouched/);
   assert.match(result.stdout, /gemini-weekly.*63%/);
 });
 

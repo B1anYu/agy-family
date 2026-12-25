@@ -1191,6 +1191,8 @@ function computePoolPendingCoveragePct({ poolKey, info, denom, planTier, previou
 export function computeSubscriptionQuotaAllocation({
   masterSubscriptionQuota, buckets = [], membersRaw = [], devices = [], changes = [], dropSnapshots = [], quotasMap = new Map(), quotasByPool = null, settings = {}, now = Date.now(),
 } = {}) {
+  // Strictly exclude BYOK API-key usage from Google Family subscription pool accounting.
+  const subBuckets = (buckets || []).filter((b) => b?.source !== 'byok');
   const members = membersRaw.filter((m) => m && (m.active === undefined || m.active));
   const memberIdSet = new Set(members.map((m) => m.id));
   // Each weekly pool may carry its own member shares (`resolveFamilyPoolQuotas`); fall back to the shared `quotasMap`.
@@ -1203,7 +1205,7 @@ export function computeSubscriptionQuotaAllocation({
   const displayCostOf = (b) => computeBucketCostParts(b, settings).usd;
   const planTier = masterSubscriptionQuota?.planTier || '';
   const isUltraTier = /\bultra\b/i.test(String(planTier));
-  const windows = assessQuotaWindows({ quota: masterSubscriptionQuota, changes, devices, members, buckets, now, quotasByPool: poolQuotas,
+  const windows = assessQuotaWindows({ quota: masterSubscriptionQuota, changes, devices, members, buckets: subBuckets, now, quotasByPool: poolQuotas,
     classify: classifyModel, costOf, displayCostOf });
 
   // Precompute per-weekly-pool unattributed consumption & sanity flags once across all members (#29).
@@ -1239,7 +1241,7 @@ export function computeSubscriptionQuotaAllocation({
       : computePoolUnattributedPct({
           poolKey,
           info,
-          buckets,
+          buckets: subBuckets,
           dropSnapshots,
           memberIdSet,
           classify: classifyModel,
@@ -1388,18 +1390,12 @@ export function computeSubscriptionQuotaAllocation({
           ? (rawMemberPoolPct > 0 || memberUsage.steps > 0 || memberUsage.usd > 0 ? Math.max(100.1, 100 + (rawMemberPoolPct || 0)) : 0)
           : (rawMemberPoolPct / quota) * 100;
       const quotaUsedPct = unattributedEmpty ? null : roundPct(rawQuotaUsedPct);
-      const warnThreshold = Number(settings.warnPct) || 80;
+      // Pure usage-tracking mode: never mark members red ('over') or yellow ('warn').
       const status = unlimited
         ? 'ok'
         : needsReading || unattributedEmpty
-        ? 'pending'
-        : isZeroQuota
-          ? (rawMemberPoolPct > 0 || memberUsage.steps > 0 || memberUsage.usd > 0 ? 'over' : 'ok')
-          : rawQuotaUsedPct > 100 + 1e-9
-            ? 'over'
-            : rawQuotaUsedPct >= warnThreshold - 1e-9
-              ? 'warn'
-              : 'ok';
+          ? 'pending'
+          : 'ok';
       const pendingMembers = !unlimited && provisional && Array.isArray(info.uncoveredMembers) ? info.uncoveredMembers : [];
       return { available: true, poolKey, quotaPct, isAutoQuota, unlimited, poolRemainingPct: info.remainingPct, poolConsumedPct: consumed,
         attributedConsumedPct: attributedConsumed, unattributedPct: uMeta.unattributedPct, pendingCoveragePct: uMeta.pendingCoveragePct,
@@ -1415,21 +1411,20 @@ export function computeSubscriptionQuotaAllocation({
     // makes the member look like a web-only 0% member at the top level. Strictly prioritize 'over' before
     // 'warn' so a pool at 100.04% (display-rounded to 100, status='over') is never masked by a larger 100.0% 'warn' pool.
     const ranked = [gemini, thirdParty].filter((p) => p.available && !p.unlimited)
-      .sort((a, b) => (b.quotaUsedPct ?? -1) - (a.quotaUsedPct ?? -1) || b.quotaPct - a.quotaPct);
+      .sort((a, b) => (b.memberPoolPct ?? -1) - (a.memberPoolPct ?? -1) || (b.quotaUsedPct ?? -1) - (a.quotaUsedPct ?? -1) || b.quotaPct - a.quotaPct);
     const limiting =
-      ranked.find((p) => p.status === 'over') ||
-      ranked.find((p) => p.status === 'warn') ||
+      ranked.find((p) => p.status === 'ok') ||
       ranked.find((p) => p.status === 'pending') ||
       ranked[0];
     // Every available pool unlimited: nothing to judge, the member is simply ok.
     const allUnlimited = !limiting && [gemini, thirdParty].some((p) => p.available);
     const isPending = !allUnlimited && (!limiting || limiting.status === 'pending');
-    // Scope member-level provisionality to the limiting pool itself (or overall waiting when neither pool
-    // has reached over/warn yet), so coverage lag on one pool never masks a confirmed over/warn on the other.
+    // Scope member-level provisionality to the active/limiting pool itself so coverage lag on one pool
+    // never marks a confirmed pool provisional.
     const isProvisional = Boolean(
       isPending ||
         limiting?.provisional ||
-        (!allUnlimited && limiting?.status === 'ok' && weeklyWaitingForDevices),
+        (!allUnlimited && !limiting?.available && weeklyWaitingForDevices),
     );
     const pendingMemberSet = new Set();
     if (limiting?.provisional && Array.isArray(limiting.pendingMembers)) {
@@ -1498,29 +1493,24 @@ export function evaluateQuotaProgress({
       ? (usedCredits > 0 ? Math.max(100.1, 100 + rawPoolUsedPct) : 0)
       : (memberQuotaCredits > 0 ? (usedCredits / memberQuotaCredits) * 100 : 0);
     const quotaUsedPct = roundPct(rawQuotaUsedPct);
-    const warnThreshold = Number(warnPct) || 80;
-    const status = isZeroQuota
-      ? (usedCredits > 0 ? 'over' : 'ok')
-      : rawQuotaUsedPct > 100 + 1e-9 ? 'over' : rawQuotaUsedPct >= warnThreshold - 1e-9 ? 'warn' : 'ok';
     return {
       quotaMode: 'pool',
       sharePct,
       poolUsedPct,
       quotaUsedPct,
-      quotaStatus: status,
+      quotaStatus: 'ok',
       usedCreditsEst: Math.round(usedCredits),
       quotaCredits: Math.round(memberQuotaCredits),
     };
   }
 
   if (isZeroQuota) {
-    const hasUsed = Number(usedUsd) > 0;
     return {
       quotaMode: 'relative',
       sharePct,
       poolUsedPct: sharePct,
-      quotaUsedPct: hasUsed ? roundPct(Math.max(100.1, 100 + rawSharePct)) : 0,
-      quotaStatus: hasUsed ? 'over' : 'ok',
+      quotaUsedPct: 0,
+      quotaStatus: 'ok',
       usedCreditsEst: Math.round(Math.max(0, usedUsd * rate)),
       quotaCredits: null,
     };
@@ -1528,17 +1518,12 @@ export function evaluateQuotaProgress({
 
   const rawQuotaUsedPct = totalUsd > 0 ? (rawSharePct / safeQuota) * 100 : 0;
   const quotaUsedPct = roundPct(rawQuotaUsedPct);
-  let status = 'ok';
-  if (memberCount > 1 && totalUsd >= 1.0) {
-    if (rawQuotaUsedPct > 125 + 1e-9) status = 'over';
-    else if (rawQuotaUsedPct > 105 + 1e-9) status = 'warn';
-  }
   return {
     quotaMode: 'relative',
     sharePct,
     poolUsedPct: sharePct,
     quotaUsedPct,
-    quotaStatus: status,
+    quotaStatus: 'ok',
     usedCreditsEst: Math.round(Math.max(0, usedUsd * rate)),
     quotaCredits: null,
   };

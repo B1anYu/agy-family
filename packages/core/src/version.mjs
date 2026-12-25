@@ -1,10 +1,14 @@
-// Single source of truth for runtime version & recent client versions across
+// Single source of truth for runtime version, package metadata & recent client versions across
 // CLI, hooks, core, Node server, and Cloudflare Workers.
 // IMPORTANT: Keep free of `node:*` imports so Cloudflare Workers (without `nodejs_compat`) can bundle it directly.
 
-export const AGY_FAMILY_VERSION = '0.7.25';
+export const AGY_FAMILY_VERSION = '0.8.0';
+export const AGY_FAMILY_NPM_PACKAGE = '@b1anyu/agy-family';
+export const AGY_FAMILY_GITHUB_REPO = 'B1anYu/agy-family';
+export const AGY_FAMILY_DOCKER_IMAGE = 'ghcr.io/b1anyu/agy-family:latest';
 
 export const RECENT_CLIENT_VERSIONS = [
+  '0.8.0',
   '0.7.25',
   '0.7.24',
   '0.7.23',

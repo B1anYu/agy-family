@@ -447,23 +447,6 @@ export async function handleAdminRoute({ request, url, path, now, ctx }) {
     const quotaPct = quotaInputs.parsed.quota_pct.provided ? quotaInputs.parsed.quota_pct.value : null;
     const quotaPctGemini = quotaInputs.parsed.quota_pct_gemini.provided ? quotaInputs.parsed.quota_pct_gemini.value : null;
     const quotaPct3p = quotaInputs.parsed.quota_pct_3p.provided ? quotaInputs.parsed.quota_pct_3p.value : null;
-    const createOverflow = findQuotaScopeOverflow(existingRows, {
-      quota_pct: quotaPct,
-      quota_pct_gemini: quotaPctGemini,
-      quota_pct_3p: quotaPct3p,
-    });
-    if (createOverflow) {
-      return adminJsonRes(
-        {
-          error: `${createOverflow.label}成员配额总计不能超过 100%（已有成员已分配 ${createOverflow.otherPinnedSum}%，当前最多还可分配 ${createOverflow.availableQuotaPct}%）。`,
-          quotaScope: createOverflow.pool || 'total',
-          pinnedSum: createOverflow.otherPinnedSum,
-          availableQuotaPct: createOverflow.availableQuotaPct,
-          requestedQuotaPct: createOverflow.requested,
-        },
-        400,
-      );
-    }
     const emailParsed = await parseMemberEmailInput(body.email);
     const expectedEmailHash = emailParsed.action === 'set' ? emailParsed.hash : null;
     const emailHint = emailParsed.action === 'set' ? emailParsed.hint : null;
@@ -817,28 +800,6 @@ export async function handleAdminRoute({ request, url, path, now, ctx }) {
       const nextWeekly = nextWeeklyParsed.provided ? nextWeeklyParsed.value : existing.weekly_cap_usd;
       const nextCycle = nextCycleParsed.provided ? nextCycleParsed.value : existing.cycle_cap_usd;
       const nextActive = body.active === undefined ? existing.active : body.active ? 1 : 0;
-
-      const quotaOrActivationChanging = quotaProvided || (Boolean(nextActive) && !existing.active);
-      if (quotaOrActivationChanging && nextActive) {
-        const allMembers = await db.all(`SELECT id, ${MEMBER_QUOTA_COLUMNS_SQL}, active FROM members`);
-        const overflow = findQuotaScopeOverflow(allMembers, nextQuota, id);
-        if (overflow) {
-          const actionMsg =
-            !quotaProvided && !existing.active
-              ? `无法恢复该成员：其已指定${overflow.label}配额 ${overflow.requested}% 将使${overflow.label}总配额达到 ${overflow.totalAfter}%（超过 100%），请先将其配额调至 ${overflow.availableQuotaPct}% 以内后再恢复。`
-              : `${overflow.label}成员配额总计不能超过 100%（其他成员已分配 ${overflow.otherPinnedSum}%，当前最多可设为 ${overflow.availableQuotaPct}%）。`;
-          return adminJsonRes(
-            {
-              error: actionMsg,
-              quotaScope: overflow.pool || 'total',
-              pinnedSum: overflow.otherPinnedSum,
-              availableQuotaPct: overflow.availableQuotaPct,
-              requestedQuotaPct: overflow.requested,
-            },
-            400,
-          );
-        }
-      }
 
       let nextLockMode = normalizeMemberLockMode(existing.lock_mode);
       if (body.lockMode !== undefined) {
@@ -1259,18 +1220,6 @@ export async function handleAdminRoute({ request, url, path, now, ctx }) {
       if (todayBoard.summary.quotaMode === 'subscription') {
         await recordCoveredWatermarks(db, todayBoard, { skipPools: flaggedPools, changes: boardRaw.poolChanges });
         await recordWeeklyPoolSnapshots(db, todayBoard, { now });
-        const dayWin = getPeriodWindow('today', { now, timezoneOffsetMin: settings.timezoneOffsetMin });
-        const weekWin = getPeriodWindow('7d', { now, timezoneOffsetMin: settings.timezoneOffsetMin });
-        await maybeAlertMemberQuotaThresholds({
-          db,
-          todayBoard,
-          targetMembers: todayBoard.members || [],
-          settings,
-          dateKey: dayWin.dateKey,
-          weekKey: weekWin.windowKey,
-          now,
-          fetchFn,
-        });
       }
     }
     return adminJsonRes({ ok: true, masterSubscriptionQuota });

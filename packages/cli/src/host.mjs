@@ -25,7 +25,7 @@ import {
   syncMasterActiveMirror,
   updateMasterBindingHostId,
 } from '../../core/src/quota.mjs';
-import { AGY_FAMILY_VERSION } from '../../core/src/version.mjs';
+import { AGY_FAMILY_NPM_PACKAGE, AGY_FAMILY_VERSION } from '../../core/src/version.mjs';
 import { withClientConfigLock } from './pending-sync.mjs';
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -509,7 +509,7 @@ export function stageWorkerWorkspace({ packageRoot, stageDir, wranglerConfig }) 
     const src = join(root, rel);
     if (!existsSync(src)) {
       throw new Error(
-        `Worker bundle files not found at ${src}. Please upgrade agy-family ("npm i -g agy-family@latest").`,
+        `Worker bundle files not found at ${src}. Please upgrade agy-family ("npm i -g ${AGY_FAMILY_NPM_PACKAGE}@latest").`,
       );
     }
     const dst = join(stageDir, rel);
@@ -641,7 +641,7 @@ export async function createMemberInvite({
   if (inviteUri && !/^agyfam:\/\/join\?d=[A-Za-z0-9_-]{8,4096}$/.test(inviteUri)) {
     throw new Error('Server returned an invalid invite URI format.');
   }
-  const joinCommand = inviteUri ? `npm i -g agy-family && agy-family join "${inviteUri}"` : '';
+  const joinCommand = inviteUri ? `npm i -g ${AGY_FAMILY_NPM_PACKAGE} && agy-family join "${inviteUri}"` : '';
   return { ...res, inviteUri, joinCommand };
 }
 

@@ -171,9 +171,10 @@ test('#35: version rejection leaves the estimate provisional until a successful 
   assert.doesNotMatch(JSON.stringify([board, detail]), /baseline_json|usdPerPct/);
   await request('admin/members/' + a.member.id, 'PATCH', { quotaPct: 4 });
   const lock = async () => (await request('board')).members.find(m => m.id === a.member.id).lock;
-  assert.equal((await lock()).locked, true);
+  // Pure usage-tracking mode: members are never locked regardless of quotaPct or settings.
+  assert.equal((await lock()).locked, false);
   await request('admin/settings', 'PATCH', { autoLockRequireFullSync: true });
-  assert.equal((await lock()).deferred, true);
+  assert.equal((await lock()).locked, false);
   await sync(c, 138);
   const final = (await request('board/member/' + a.member.id)).quota.subscription.gemini;
   assert.equal(final.pendingCoveragePct, 0);
@@ -396,7 +397,7 @@ for (const delayed of [false, true]) {
     await sync(a, 36);
     await sync(b, 18, current);
     const alice = (await request('board')).members.find(m => m.id === a.member.id);
-    assert.deepEqual([alice.subscriptionUsage.gemini.memberPoolPct, alice.lock.locked], [10.7, true]);
+    assert.deepEqual([alice.subscriptionUsage.gemini.memberPoolPct, alice.lock.locked], [10.7, false]);
     assert.deepEqual(JSON.parse(row.baseline_json), { invalidatedAt: lastEdit });
     await sync(c, 138);
     assert.equal(JSON.parse((await rows(db))[0].baseline_json).usdPerPct, 18);

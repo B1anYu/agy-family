@@ -17,7 +17,7 @@ async function adminReq(path, opts = {}) {
 
 function showInvite(uri, name) {
   latestInviteUri = uri;
-  const cliOneLiner = 'npm i -g agy-family && agy-family join "' + uri + '"';
+  const cliOneLiner = 'npm i -g ' + AGY_NPM_PACKAGE + ' && agy-family join "' + uri + '"';
   const box = document.getElementById('newInviteOut');
   box.style.display = 'block';
   box.innerHTML =
@@ -104,26 +104,17 @@ async function loadAdmin() {
   updateAdminHeaderTitle();
 
   document.getElementById('setBoardTitle').value = data.settings.boardTitle || '';
-  const oqaSel = document.getElementById('setOverQuotaAction');
-  if (oqaSel) oqaSel.value = ['auto-lock', 'manual-lock', 'notify'].includes(data.settings.overQuotaAction) ? data.settings.overQuotaAction : 'notify';
-  const fullSyncChk = document.getElementById('setAutoLockRequireFullSync');
-  if (fullSyncChk) fullSyncChk.checked = data.settings.autoLockRequireFullSync === true;
   const amSel = document.getElementById('setAccessMode');
   if (amSel) amSel.value = data.settings.boardAccessMode === 'cli-only' ? 'cli-only' : 'public';
   const meChk = document.getElementById('setMaskEmail');
   if (meChk) meChk.checked = Boolean(data.settings.maskPublicEmail);
   const miChk = document.getElementById('setMaskIp');
   if (miChk) miChk.checked = Boolean(data.settings.maskPublicIp);
-  const unlimitedPools = Array.isArray(data.settings.unlimitedQuotaPools) ? data.settings.unlimitedQuotaPools : [];
-  const ugChk = document.getElementById('setUnlimitedGemini');
-  if (ugChk) ugChk.checked = unlimitedPools.includes('gemini');
-  const ucChk = document.getElementById('setUnlimitedClaude');
-  if (ucChk) ucChk.checked = unlimitedPools.includes('thirdParty');
   if (typeof syncRulesControlsUi === 'function') syncRulesControlsUi();
   const settingsMsgEl = document.getElementById('settingsMsg');
   if (settingsMsgEl) settingsMsgEl.textContent = '';
-  document.getElementById('setWarnPct').value = data.settings.warnPct ?? 80;
-  document.getElementById('setOfflineHrs').value = data.settings.offlineAlertHours ?? 48;
+  const offHrsEl = document.getElementById('setOfflineHrs');
+  if (offHrsEl) offHrsEl.value = data.settings.offlineAlertHours ?? 48;
   const syncIntervalInput = document.getElementById('setSyncInterval');
   if (syncIntervalInput) syncIntervalInput.value = data.settings.syncIntervalSeconds ?? 180;
   const tzSel = document.getElementById('setTimezone');
@@ -207,51 +198,6 @@ async function loadAdmin() {
   if (seatsHint) {
     seatsHint.textContent = adminMembersCache.length + ' / ' + maxMembers + (lang === 'zh' ? ' 席位' : ' seats');
   }
-  const activeAdminMembers = adminMembersCache.filter((m) => m.active);
-  const pinnedMembers = activeAdminMembers.filter((m) => m.quota_pct != null && Number(m.quota_pct) >= 0);
-  const zeroMembers = pinnedMembers.filter((m) => Number(m.quota_pct) === 0);
-  const autoMembers = activeAdminMembers.filter((m) => m.quota_pct == null || Number(m.quota_pct) < 0);
-  const pinnedSum = Math.round(pinnedMembers.reduce((s, m) => s + (Number(m.quota_pct) || 0), 0) * 10) / 10;
-  const remPct = Math.round(Math.max(0, 100 - pinnedSum) * 10) / 10;
-  const hasPoolOv = anyActiveHasPoolOverride(activeAdminMembers);
-  const gemPinnedSum = hasPoolOv ? sumScopePinned(activeAdminMembers, 'gemini') : pinnedSum;
-  const cPinnedSum = hasPoolOv ? sumScopePinned(activeAdminMembers, 'thirdParty') : pinnedSum;
-  const poolBreakdownNote = hasPoolOv
-    ? ' · G ' + gemPinnedSum + '% / C ' + cPinnedSum + '%'
-    : '';
-  const anyScopeOver = pinnedSum > 100 || gemPinnedSum > 100 || cPinnedSum > 100;
-  const zeroNote = zeroMembers.length > 0
-    ? (lang === 'zh' ? ' · ' + zeroMembers.length + ' 人不分配 (0%)' : ' · ' + zeroMembers.length + ' web-only (0%)')
-    : '';
-  const allocHint = document.getElementById('quotaAllocHint');
-  if (allocHint) {
-    allocHint.style.color = anyScopeOver ? 'var(--danger)' : 'var(--muted)';
-    if (!activeAdminMembers.length) {
-      allocHint.textContent = '';
-    } else if (pinnedMembers.length === 0 && !hasPoolOv) {
-      const eq = Math.round((100 / activeAdminMembers.length) * 10) / 10;
-      allocHint.textContent = lang === 'zh'
-        ? '总额 100% · 自动均分 (' + eq + '%/人)'
-        : '100% total · auto-equal (' + eq + '% each)';
-    } else if (pinnedSum > 100) {
-      allocHint.textContent = (lang === 'zh'
-        ? '当前已分配 ' + pinnedSum + '%（超出 100%，请调低部分成员配额）'
-        : pinnedSum + '% allocated (>100%, please lower member quotas)') + zeroNote + poolBreakdownNote;
-    } else if (autoMembers.length > 0) {
-      const autoEach = Math.round((remPct / autoMembers.length) * 10) / 10;
-      allocHint.textContent = (pinnedSum === 0
-        ? (lang === 'zh'
-            ? '其余 ' + autoMembers.length + ' 人自动均分 100% (' + autoEach + '%/人)'
-            : autoMembers.length + ' auto-split 100% (' + autoEach + '% each)')
-        : (lang === 'zh'
-            ? '已指定 ' + pinnedSum + '% · 剩余可调 ' + remPct + '%（' + autoMembers.length + ' 人自动均分 ' + autoEach + '%/人）'
-            : pinnedSum + '% pinned · ' + remPct + '% left (' + autoMembers.length + ' auto-split ' + autoEach + '% each)')) + zeroNote + poolBreakdownNote;
-    } else {
-      allocHint.textContent = (lang === 'zh'
-        ? '已指定 ' + pinnedSum + '% / 100% · 剩余可调 ' + remPct + '%'
-        : pinnedSum + '% / 100% pinned · ' + remPct + '% available') + zeroNote + poolBreakdownNote;
-    }
-  }
   const createBtn = document.getElementById('createMemberBtn');
   if (createBtn) {
     const isFull = adminMembersCache.length >= maxMembers;
@@ -270,17 +216,6 @@ async function loadAdmin() {
     list.innerHTML = adminMembersCache.map((m) => {
       const paused = !m.active;
       const isMgr = m.role === 'manager';
-      const effPct = m.effective_quota_pct ?? (m.quota_pct ?? 0);
-      const isZeroMember = Number(effPct) === 0 && !m.is_auto_quota;
-      const hasPoolOverride = m.quota_pct_gemini != null || m.quota_pct_3p != null;
-      const poolHint = hasPoolOverride
-        ? ' · G ' + (m.effective_quota_pct_gemini ?? 0) + '% · C ' + (m.effective_quota_pct_3p ?? 0) + '%'
-        : '';
-      const qHint = m.active
-        ? (lang === 'zh'
-            ? '份额 ' + effPct + '%' + (isZeroMember ? ' (不分配)' : (m.is_auto_quota ? ' (均分)' : ' (指定)')) + poolHint
-            : 'Quota ' + effPct + '%' + (isZeroMember ? ' (none)' : (m.is_auto_quota ? ' (eq)' : ' (pin)')) + poolHint)
-        : '';
       const adminEmail = m.email_address || m.email_hint || '';
       const emailInfo = adminEmail ? ' · ' + adminEmail : '';
       const cliVer = m.last_client_version ? String(m.last_client_version) : '';
@@ -298,7 +233,7 @@ async function loadAdmin() {
         ? (lang === 'zh'
             ? '已绑 ' + adminEmail + '（填新邮箱更换，填 - 解绑，留空不变）'
             : 'Bound ' + adminEmail + ' (new email to replace, "-" to unbind)')
-        : (lang === 'zh' ? '如：alice@gmail.com（默认看板展示，可设遮挡）' : 'e.g. alice@gmail.com');
+        : (lang === 'zh' ? '如：alice@gmail.com（可在设置中开启脱敏遮挡）' : 'e.g. alice@gmail.com');
       const devs = Array.isArray(m.devices) ? m.devices : [];
       const distinctIps = new Set(devs.map((dv) => dv.lastIp).filter((ip) => ip && ip !== 'local'));
       const multiDevTag = devs.length >= 2
@@ -327,26 +262,6 @@ async function loadAdmin() {
               '</span>' +
             '</div>';
           }).join('') + '</div>'
-        : '';
-
-      const lockInfo = m.lock || { locked: false, source: 'none', mode: 'auto', rawMode: 'auto', reason: '' };
-      const isLockedNow = Boolean(lockInfo.locked);
-      const lockAdminTag = renderMemberLockTag(lockInfo, { showExempt: true });
-      const curLockMode = lockInfo.rawMode || m.lock_mode || 'auto';
-      const curLockReason = m.lock_reason || '';
-      const isManualLockedNow = isLockedNow && lockInfo.source === 'manual';
-      const manualLockHintHtml = isManualLockedNow
-        ? '<label class="quota-unlock-check" data-manual-lock-note="' + esc(m.id) + '">' +
-            '<input type="checkbox" data-f="clearManualLock" data-clear-lock-mid="' + esc(m.id) + '" />' +
-            '<span>' + esc(lang === 'zh'
-              ? '当前为手动锁定，仅调高限额不会自动解锁；勾选则在保存时切回自动策略'
-              : 'Currently manually locked — raising quota alone will not unlock; check to restore auto policy on save') + '</span>' +
-          '</label>'
-        : '';
-      const lockActionBtn = !isMgr
-        ? (isLockedNow
-            ? '<button class="btn btn-sm" data-act="unlock" data-id="' + esc(m.id) + '" data-lock-src="' + esc(lockInfo.source || 'manual') + '" data-lock-until="' + esc(String(Number(lockInfo.until) || 0)) + '">' + esc(t('unlockMember')) + '</button>'
-            : '<button class="btn btn-sm" data-act="lock" data-id="' + esc(m.id) + '">' + esc(t('lockMember')) + '</button>')
         : '';
 
       const curUsageSinceMs = m.usage_since != null && Number.isFinite(Number(m.usage_since)) && Number(m.usage_since) > 0 ? Number(m.usage_since) : null;
@@ -383,16 +298,14 @@ async function loadAdmin() {
               '<span class="dot" style="background:' + esc(m.color) + '"></span>' +
               '<strong style="font-weight:600">' + esc(m.name) + '</strong>' +
               (isMgr ? '<span class="ntag ntag-gray">' + esc(t('roleManagerShort')) + '</span>' : '') +
-              lockAdminTag +
               acctAdminTag +
               verTag +
               multiDevTag +
               (paused ? '<span class="ntag ntag-warn">' + esc(t('pausedTag')) + '</span>' : '') +
             '</div>' +
-            '<div class="member-admin-meta mono">' + esc(fmtAgo(m.last_seen_at)) + (qHint ? ' · ' + esc(qHint) : '') + esc(usageSinceMeta) + esc(emailInfo) + (curLockReason ? ' · ' + esc(curLockReason) : '') + '</div>' +
+            '<div class="member-admin-meta mono">' + esc(fmtAgo(m.last_seen_at)) + esc(usageSinceMeta) + esc(emailInfo) + '</div>' +
           '</div>' +
           '<div class="member-admin-actions">' +
-            lockActionBtn +
             '<button class="btn btn-sm" data-act="edit" data-id="' + esc(m.id) + '">' + esc(t('edit')) + '</button>' +
             '<button class="btn btn-sm" data-act="toggle" data-id="' + esc(m.id) + '" data-active="' + (m.active ? '1' : '0') + '">' + esc(paused ? t('resume') : t('pause')) + '</button>' +
             '<button class="btn btn-sm" data-act="rotate" data-id="' + esc(m.id) + '">' + esc(t('rotate')) + '</button>' +
@@ -405,27 +318,7 @@ async function loadAdmin() {
             '<div class="field"><label>' + esc(t('name')) + '</label><input data-f="name" value="' + esc(m.name) + '" /></div>' +
             '<div class="field"><label>' + esc(t('roleLbl')) + '</label><select data-f="role"><option value="member"' + (!isMgr ? ' selected' : '') + '>' + esc(t('roleMember')) + '</option><option value="manager"' + (isMgr ? ' selected' : '') + '>' + esc(t('roleManager')) + '</option></select></div>' +
           '</div>' +
-          '<div class="row-2">' +
-            '<div class="field">' +
-              '<div class="quota-field-head">' +
-                '<label>' + esc(t('quotaPctLbl')) + '</label>' +
-                '<button type="button" class="quota-fill-btn mono" data-act="fill-quota" data-id="' + esc(m.id) + '" data-quota-fill="' + esc(m.id) + '"></button>' +
-              '</div>' +
-              '<input data-f="quotaPct" data-quota-mid="' + esc(m.id) + '" class="mono" type="number" min="0" max="100" step="0.5" placeholder="' + esc(lang === 'zh' ? '留空自动均分 · 0 = 仅网页端不分配' : 'Blank = auto-equal · 0 = web-only (no share)') + '" value="' + (m.quota_pct ?? '') + '" />' +
-              '<div class="quota-live-hint mono" data-quota-hint="' + esc(m.id) + '"></div>' +
-            '</div>' +
-            '<div class="field"><label>' + esc(t('color')) + '</label><input data-f="color" type="color" value="' + esc(m.color || '#0891b2') + '" style="height:34px;padding:3px" /></div>' +
-          '</div>' +
-          '<div class="row-2">' +
-            '<div class="field"><label>' + esc(t('quotaPctGeminiLbl')) + '</label><input data-f="quotaPctGemini" data-quota-mid="' + esc(m.id) + '" class="mono" type="number" min="0" max="100" step="0.5" placeholder="' + esc(t('poolQuotaPh')) + '" value="' + (m.quota_pct_gemini ?? '') + '" /></div>' +
-            '<div class="field"><label>' + esc(t('quotaPct3pLbl')) + '</label><input data-f="quotaPct3p" data-quota-mid="' + esc(m.id) + '" class="mono" type="number" min="0" max="100" step="0.5" placeholder="' + esc(t('poolQuotaPh')) + '" value="' + (m.quota_pct_3p ?? '') + '" /></div>' +
-          '</div>' +
-          '<div class="quota-live-hint mono" style="margin-top:-4px">' + esc(t('poolQuotaNote')) + '</div>' +
-          manualLockHintHtml +
-          '<div class="row-2">' +
-            '<div class="field"><label>' + esc(t('lockModeLbl')) + '</label><select data-f="lockMode"><option value="auto"' + (curLockMode === 'auto' ? ' selected' : '') + '>' + esc(lang === 'zh' ? '跟随全局策略（默认）' : 'Follow group policy') + '</option><option value="locked"' + (curLockMode === 'locked' ? ' selected' : '') + '>' + esc(lang === 'zh' ? '手动锁定（客户端拦截）' : 'Manual lock (block client)') + '</option><option value="unlocked"' + (curLockMode === 'unlocked' ? ' selected' : '') + '>' + esc(lang === 'zh' ? '豁免自动锁（允许继续用）' : 'Exempt from auto-lock') + '</option></select></div>' +
-            '<div class="field"><label>' + esc(t('lockReasonLbl')) + '</label><input data-f="lockReason" maxlength="160" placeholder="' + esc(lang === 'zh' ? '如：本周已超额，周日重置后恢复' : 'e.g. Over weekly share until Sunday reset') + '" value="' + esc(curLockReason) + '" /></div>' +
-          '</div>' +
+          '<div class="field"><label>' + esc(t('color')) + '</label><input data-f="color" type="color" value="' + esc(m.color || '#0891b2') + '" style="height:34px;padding:3px" /></div>' +
           '<div class="field">' +
             '<label>' + esc(t('usageSinceLbl')) + ' <span class="mono" style="opacity:.7">(' + esc(tzTagStr) + ')</span></label>' +
             '<input data-f="usageSince" data-orig-val="' + esc(usageSinceInputVal) + '" data-tz-min="' + esc(String(tzMin)) + '" class="mono" type="datetime-local" value="' + esc(usageSinceInputVal) + '" />' +
@@ -441,9 +334,6 @@ async function loadAdmin() {
       '</div>';
     }).join('');
   }
-  syncNewMemberQuotaHint();
-  renderAdminQuotaSummaryBar();
-  adminMembersCache.forEach((m) => syncEditMemberQuotaHint(m.id, false));
 
   renderMasterQuotaPanel(data);
   renderWeeklySnapshotsPanel();
@@ -549,20 +439,22 @@ async function loadAdmin() {
     }
   }
 
-  // Integrity events
+  // Integrity events (only rendered if legacy container exists)
   const intEvents = data.integrityEvents || [];
   const intEl = document.getElementById('adminIntegrityList');
-  if (!intEvents.length) {
-    intEl.innerHTML = '<div style="font-size:12px;color:var(--good)">' + (lang === 'zh' ? '暂无风险异常记录，用量防篡改保护运行正常。' : 'No risk anomalies detected. Usage tamper protection is active.') + '</div>';
-  } else {
-    intEl.innerHTML = intEvents.slice(0, 15).map((ev) => {
-      const desc = describeIntegrityEvent(ev);
-      const evCls = ev.severity === 'high' ? 'ntag-over' : ev.severity === 'info' ? 'ntag-gray' : 'ntag-warn';
-      return '<div class="log-row"><div style="min-width:0;flex:1"><span class="ntag ' + evCls + '" title="' + esc(ev.kind) + '">' + esc(desc.tag) + '</span> ' + esc(desc.summary) +
-        (desc.explain ? '<div style="font-size:11px;color:var(--body);margin-top:3px;line-height:1.45">' + esc(desc.explain) + '</div>' : '') +
-        '<div style="font-size:11px;color:var(--muted);margin-top:3px" class="mono">' + esc(new Date(ev.detected_at).toLocaleString()) + '</div></div>' +
-        '<button class="btn btn-sm btn-danger" style="width:27px;padding:0;flex-shrink:0" data-del-int="' + esc(ev.id) + '" aria-label="Delete">✕</button></div>';
-    }).join('');
+  if (intEl) {
+    if (!intEvents.length) {
+      intEl.innerHTML = '<div style="font-size:12px;color:var(--good)">' + (lang === 'zh' ? '暂无异常记录。' : 'No anomalies detected.') + '</div>';
+    } else {
+      intEl.innerHTML = intEvents.slice(0, 15).map((ev) => {
+        const desc = describeIntegrityEvent(ev);
+        const evCls = ev.severity === 'high' ? 'ntag-over' : ev.severity === 'info' ? 'ntag-gray' : 'ntag-warn';
+        return '<div class="log-row"><div style="min-width:0;flex:1"><span class="ntag ' + evCls + '" title="' + esc(ev.kind) + '">' + esc(desc.tag) + '</span> ' + esc(desc.summary) +
+          (desc.explain ? '<div style="font-size:11px;color:var(--body);margin-top:3px;line-height:1.45">' + esc(desc.explain) + '</div>' : '') +
+          '<div style="font-size:11px;color:var(--muted);margin-top:3px" class="mono">' + esc(new Date(ev.detected_at).toLocaleString()) + '</div></div>' +
+          '<button class="btn btn-sm btn-danger" style="width:27px;padding:0;flex-shrink:0" data-del-int="' + esc(ev.id) + '" aria-label="Delete">✕</button></div>';
+      }).join('');
+    }
   }
 
   // Alert log
@@ -2367,40 +2259,12 @@ document.getElementById('adminMemberList').addEventListener('click', async (e) =
     if (!form) return;
     const errSpan = form.querySelector('[data-edit-err="' + id + '"]');
     if (errSpan) errSpan.textContent = '';
-    const val = (f) => form.querySelector('[data-f="' + f + '"]').value;
-    const quotaDraft = evaluateQuotaDraft(val('quotaPct'), id, {
-      geminiRaw: val('quotaPctGemini'),
-      thirdPartyRaw: val('quotaPct3p'),
-    });
-    if (!quotaDraft.valid) {
-      syncEditMemberQuotaHint(id, true);
-      if (errSpan) errSpan.textContent = quotaDraft.text;
-      return;
-    }
-    const numOrNull = (f) => { const v = val(f).trim(); return v === '' ? null : Number(v); };
-    for (const f of ['quotaPctGemini', 'quotaPct3p']) {
-      const pv = numOrNull(f);
-      if (pv !== null && !(Number.isFinite(pv) && pv >= 0 && pv <= 100)) {
-        if (errSpan) errSpan.textContent = lang === 'zh' ? '池份额需为 0 到 100 之间的数字' : 'Pool share must be between 0 and 100';
-        return;
-      }
-    }
+    const val = (f) => String(form.querySelector('[data-f="' + f + '"]')?.value ?? '');
     const emailInput = val('email').trim();
-    const clearManualChk = form.querySelector('input[data-f="clearManualLock"]');
-    const restoreAutoFromManual = Boolean(clearManualChk && clearManualChk.checked);
-    const selLockMode = val('lockMode');
-    const effectiveLockMode = restoreAutoFromManual && selLockMode === 'locked' ? 'auto' : selLockMode;
-    const clearingManualLock = restoreAutoFromManual && effectiveLockMode === 'auto';
     const patchBody = {
       name: val('name').trim(),
       role: val('role'),
       color: val('color'),
-      quotaPct: numOrNull('quotaPct'),
-      quotaPctGemini: numOrNull('quotaPctGemini'),
-      quotaPct3p: numOrNull('quotaPct3p'),
-      lockMode: effectiveLockMode,
-      lockReason: clearingManualLock ? '' : val('lockReason').trim(),
-      ...(clearingManualLock ? { lockUntil: null } : {}),
     };
     const usageSinceEl = form.querySelector('input[data-f="usageSince"]');
     if (usageSinceEl) {
@@ -2681,12 +2545,7 @@ function renderWeeklySnapshotsPanel() {
     const tierBadge = ep.planTier ? '<span class="mq-tier-pill">' + esc(ep.planTier) + '</span>' : '';
     const totUsd = Number(ep.total?.totalUsd || 0);
     const totUsdHtml = totUsd > 0 ? '<span class="mono wk-snap-tot-usd">' + esc(fmtUsd(totUsd)) + '</span>' : '';
-    const canApply = activeCount >= 2 && Boolean(ep.total?.available || ep.pools?.gemini?.available || ep.pools?.thirdParty?.available);
-    const applyBtnHtml = canApply
-      ? '<button type="button" class="btn btn-sm wk-snap-apply-btn" data-snap-apply="' + esc(ep.id) + '">' +
-          esc(zh ? '按此周反向分配 →' : 'Rebalance from week →') +
-        '</button>'
-      : '';
+    const applyBtnHtml = '';
 
     const dualOrderIdx = new Map();
     if (adminSnapshotPoolFilter === 'all') {
@@ -2759,15 +2618,9 @@ function renderWeeklySnapshotsPanel() {
       const rowsHtml = mList.map((mr) => {
         const usedPool = roundQuota1(Number(mr.poolUsedPct) || 0);
         const sharePct = roundQuota1(Number(mr.usageSharePct) || 0);
-        const prevQ = mr.prevQuotaPct != null && Number.isFinite(Number(mr.prevQuotaPct)) ? roundQuota1(Number(mr.prevQuotaPct)) : null;
-        const isOverPrev = !isRel && prevQ != null && ((prevQ === 0 && (usedPool > 0 || Number(mr.usd) > 0)) || (prevQ > 0 && usedPool > prevQ + 0.05));
         const primaryMetric = !isRel
-          ? '<span class="wk-snap-pct' + (isOverPrev ? ' is-over' : '') + '">' + esc((zh ? '占池 ' : 'Pool ') + usedPool + '%') +
-              (prevQ != null ? '<span class="wk-snap-quota-ref"> / ' + esc(prevQ + '%') + '</span>' : '') +
-            '</span>'
-          : '<span class="wk-snap-pct">' + esc((zh ? '占比 ' : 'Share ') + sharePct + '%') +
-              (prevQ != null ? '<span class="wk-snap-quota-ref"> / ' + esc(prevQ + '%') + '</span>' : '') +
-            '</span>';
+          ? '<span class="wk-snap-pct">' + esc((zh ? '占池 ' : 'Pool ') + usedPool + '%') + '</span>'
+          : '<span class="wk-snap-pct">' + esc((zh ? '占比 ' : 'Share ') + sharePct + '%') + '</span>';
         const subLeftTxt = !isRel
           ? (zh ? '组内 ' + sharePct + '%' : 'Share ' + sharePct + '%')
           : (zh ? '参考账单' : '7d rollup');
@@ -2780,7 +2633,7 @@ function renderWeeklySnapshotsPanel() {
           detailParts.push(zh ? '无消耗' : 'idle');
         }
         const inactiveTag = !mr.active ? '<span class="ntag ntag-gray">' + esc(zh ? '已停用' : 'inactive') + '</span>' : '';
-        const zeroTag = prevQ === 0 ? '<span class="ntag ntag-gray">0%</span>' : '';
+        const zeroTag = '';
         return '<div class="wk-snap-mrow">' +
           '<div class="wk-snap-mrow-top">' +
             '<span class="wk-snap-mname">' +
@@ -3023,7 +2876,7 @@ document.getElementById('clearMasterQuotaBtn')?.addEventListener('click', async 
   });
 });
 
-document.getElementById('adminIntegrityList').addEventListener('click', async (e) => {
+document.getElementById('adminIntegrityList')?.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-del-int]');
   if (!btn) return;
   const id = btn.getAttribute('data-del-int');
@@ -3034,11 +2887,11 @@ document.getElementById('adminIntegrityList').addEventListener('click', async (e
   });
 });
 
-document.getElementById('clearIntegrityBtn').addEventListener('click', async () => {
+document.getElementById('clearIntegrityBtn')?.addEventListener('click', async () => {
   const btn = document.getElementById('clearIntegrityBtn');
   const ok = await showConfirmDialog({
-    title: lang === 'zh' ? '清空防篡改审计记录' : 'Clear integrity audit log',
-    message: lang === 'zh' ? '确认清空全部防篡改审计与离线巡检历史记录？此操作不可撤销。' : 'Clear all integrity audit events? This cannot be undone.',
+    title: lang === 'zh' ? '清空记录' : 'Clear log',
+    message: lang === 'zh' ? '确认清空全部历史记录？此操作不可撤销。' : 'Clear all log events? This cannot be undone.',
     confirmText: lang === 'zh' ? '确认清空' : 'Clear all',
   });
   if (!ok) return;
@@ -3049,20 +2902,22 @@ document.getElementById('clearIntegrityBtn').addEventListener('click', async () 
   });
 });
 
-document.getElementById('checkOfflineBtn').addEventListener('click', async () => {
+document.getElementById('checkOfflineBtn')?.addEventListener('click', async () => {
   const btn = document.getElementById('checkOfflineBtn');
   await withBtnLoading(btn, async () => {
     const res = await adminReq('/api/admin/check-offline', { method: 'POST' });
     const msg = document.getElementById('offlineCheckMsg');
-    if (!res.offlineCount) {
-      msg.style.color = 'var(--good)';
-      msg.textContent = lang === 'zh' ? '全员在线（均在 ' + res.thresholdHours + 'h 阈值内）' : 'All members online within ' + res.thresholdHours + 'h';
-    } else {
-      msg.style.color = 'var(--warn)';
-      const names = (res.offlineMembers || []).map((m) => m.name + '(' + m.offlineHours + 'h)').join('、');
-      msg.textContent = lang === 'zh'
-        ? '发现 ' + res.offlineCount + ' 人离线：' + names + (res.alertedMembers?.length ? '（已发送提醒）' : '（今日已提醒过）')
-        : res.offlineCount + ' offline: ' + names;
+    if (msg) {
+      if (!res.offlineCount) {
+        msg.style.color = 'var(--good)';
+        msg.textContent = lang === 'zh' ? '全员在线（均在 ' + res.thresholdHours + 'h 阈值内）' : 'All members online within ' + res.thresholdHours + 'h';
+      } else {
+        msg.style.color = 'var(--warn)';
+        const names = (res.offlineMembers || []).map((m) => m.name + '(' + m.offlineHours + 'h)').join('、');
+        msg.textContent = lang === 'zh'
+          ? '发现 ' + res.offlineCount + ' 人离线：' + names + (res.alertedMembers?.length ? '（已发送提醒）' : '（今日已提醒过）')
+          : res.offlineCount + ' offline: ' + names;
+      }
     }
     await loadAdmin();
   });
