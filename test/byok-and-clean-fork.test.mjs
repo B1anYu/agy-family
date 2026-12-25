@@ -167,8 +167,20 @@ test('scanner separates OAuth and BYOK steps inside a single mixed conversation 
     ],
   );
 
-  // buildSyncPayload with excludeByok: true drops BYOK buckets locally while keeping OAuth CLI buckets.
+  // buildSyncPayload excludes BYOK buckets by default while keeping OAuth CLI buckets.
   const emailHash = hashEmailSha256('user@gmail.com');
+  const defaultPayload = await buildSyncPayload({
+    home,
+    roots,
+    deviceId: 'dev_byok_1',
+    expectedEmailHash: emailHash,
+    activeEmailHash: emailHash,
+    fullSync: true,
+    refreshPersonalQuota: false,
+  });
+  assert.deepEqual(defaultPayload.payload.buckets.map((b) => b.source), ['cli']);
+
+  // Explicit excludeByok: false still exposes both buckets at scan/payload layer if requested.
   const withByok = await buildSyncPayload({
     home,
     roots,
@@ -176,24 +188,13 @@ test('scanner separates OAuth and BYOK steps inside a single mixed conversation 
     expectedEmailHash: emailHash,
     activeEmailHash: emailHash,
     fullSync: true,
+    excludeByok: false,
     refreshPersonalQuota: false,
   });
   assert.deepEqual(withByok.payload.buckets.map((b) => b.source).sort(), ['byok', 'cli']);
-
-  const withoutByok = await buildSyncPayload({
-    home,
-    roots,
-    deviceId: 'dev_byok_1',
-    expectedEmailHash: emailHash,
-    activeEmailHash: emailHash,
-    fullSync: true,
-    excludeByok: true,
-    refreshPersonalQuota: false,
-  });
-  assert.deepEqual(withoutByok.payload.buckets.map((b) => b.source), ['cli']);
 });
 
-test('server strictly excludes BYOK usage from Google subscription weekly pool accounting while supporting source=all|subscription|byok views', async (t) => {
+test('server drops BYOK buckets on /api/sync ingest without storing them and excludes any legacy BYOK rows from board & member detail', async (t) => {
   const db = createSqliteAdapter(':memory:');
   t.after(() => db.close());
   const adminKey = 'adm_byok_test_key';
@@ -226,15 +227,18 @@ test('server strictly excludes BYOK usage from Google subscription weekly pool a
     body: { name: 'biandan', role: 'member', email: 'b2@gmail.com' },
   });
 
-  // Upload 10% subscription CLI usage + HUGE 100x BYOK usage for b1anyu, and equal 10% subscription CLI usage for biandan.
+  // Simulate an older v0.8.0 client sending both a subscription CLI bucket and a huge BYOK bucket.
   const hourMs = Math.floor(now / 3_600_000) * 3_600_000;
-  await req('/api/sync', {
+  const sync1 = await req('/api/sync', {
     method: 'POST',
     headers: { Authorization: `Bearer ${m1.data.token}` },
     body: {
       deviceId: 'zjp-01',
       syncMode: 'full',
+      syncedAt: now,
       usageThroughAt: now,
+      lookbackDays: 31,
+      odometer: { dbFiles: 2, allTimeSteps: 105, allTimeTokens: 100_100_000 },
       account: { emailHash: hashEmailSha256('b1@gmail.com') },
       buckets: [
         { hourMs, source: 'cli', model: 'Gemini 4 Neon', inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 0, steps: 5 },
@@ -242,6 +246,15 @@ test('server strictly excludes BYOK usage from Google subscription weekly pool a
       ],
     },
   });
+  assert.equal(sync1.status, 200);
+  assert.equal(sync1.data.acceptedBuckets, 2, 'older clients get clean ACK so BYOK buckets do not loop in retry queue');
+  assert.equal(sync1.data.ignoredByokBuckets, 1);
+  assert.equal(sync1.data.usageThroughAt, now);
+
+  // Verify zero BYOK rows were persisted in usage_buckets.
+  const byokRows = await db.all("SELECT * FROM usage_buckets WHERE source = 'byok'");
+  assert.equal(byokRows.length, 0);
+
   await req('/api/sync', {
     method: 'POST',
     headers: { Authorization: `Bearer ${m2.data.token}` },
@@ -274,39 +287,43 @@ test('server strictly excludes BYOK usage from Google subscription weekly pool a
     },
   });
 
-  // 1. Subscription weekly pool split must be 20% / 20% (ignoring b1anyu's 90M-token BYOK usage!), and nobody is locked or over-quota.
-  const allBoard = (await req('/api/board?period=today&source=all')).data;
-  const b1All = allBoard.members.find((m) => m.name === 'b1anyu');
-  const b2All = allBoard.members.find((m) => m.name === 'biandan');
-  assert.equal(b1All.subscriptionUsage.gemini.memberPoolPct, 20);
-  assert.equal(b2All.subscriptionUsage.gemini.memberPoolPct, 20);
-  assert.equal(b1All.quotaStatus, 'ok');
-  assert.equal(b2All.quotaStatus, 'ok');
-  assert.equal(b1All.lock.locked, false);
-  assert.equal(b2All.lock.locked, false);
-  assert.ok(allBoard.tokensBreakdown.byokUsd > 0, 'all view exposes BYOK source breakdown');
+  // Defense-in-depth: even if a legacy DB row with source='byok' exists, board & member detail ignore it completely.
+  const b1Id = m1.data.member?.id || m1.data.id;
+  await db.run(
+    `INSERT INTO usage_buckets (member_id, device_id, bucket_hour_ms, source, model, input_tokens, output_tokens, cache_read_tokens, thinking_tokens, steps, est_usd, updated_at)
+     VALUES (?, 'zjp-01', ?, 'byok', 'Gemini 4 Neon', 80000000, 8000000, 0, 0, 99, 400, ?)`,
+    [b1Id, hourMs, now],
+  );
 
-  // 2. source=subscription strictly excludes BYOK buckets (both members have equal 50% share).
-  const subBoard = (await req('/api/board?period=today&source=subscription')).data;
-  assert.equal(subBoard.tokensBreakdown.byokUsd, 0);
-  assert.equal(subBoard.members.find((m) => m.name === 'b1anyu').sharePct, 50);
-  assert.equal(subBoard.members.find((m) => m.name === 'biandan').sharePct, 50);
+  const board = (await req('/api/board?period=today&source=all')).data;
+  const b1 = board.members.find((m) => m.name === 'b1anyu');
+  const b2 = board.members.find((m) => m.name === 'biandan');
+  assert.equal(board.tokensBreakdown.byokUsd, 0);
+  assert.equal(b1.sharePct, 50);
+  assert.equal(b2.sharePct, 50);
+  assert.equal(b1.steps, 5);
+  assert.equal(b2.steps, 5);
+  assert.equal(b1.subscriptionUsage.gemini.memberPoolPct, 20);
+  assert.equal(b2.subscriptionUsage.gemini.memberPoolPct, 20);
+  assert.equal(b1.quotaStatus, 'ok');
+  assert.equal(b2.quotaStatus, 'ok');
+  assert.equal(b1.lock.locked, false);
+  assert.equal(b2.lock.locked, false);
 
-  // 3. source=byok shows ONLY BYOK usage.
-  const byokBoard = (await req('/api/board?period=today&source=byok')).data;
-  assert.equal(byokBoard.summary.totalSteps, 100);
-  assert.equal(byokBoard.members.find((m) => m.name === 'b1anyu').steps, 100);
-  assert.equal(byokBoard.members.find((m) => m.name === 'biandan').steps, 0);
+  const detailRes = await req(`/api/board/member/${b1Id}?period=today`);
+  assert.equal(detailRes.status, 200);
+  assert.equal(detailRes.data.periodSteps, 5);
+  assert.equal(detailRes.data.sources.byokUsd, 0);
 });
 
-test('dashboard HTML & JS reflect clean fork branding, BYOK filters, and remove quota-policing / audit / /family UI', () => {
+test('dashboard HTML & JS reflect clean fork branding, pure subscription source filters, and remove quota-policing / audit / /family UI', () => {
   const html = renderDashboardHtml({ boardTitle: 'Test Board' });
   const js = renderDashboardJs();
 
   assert.ok(html.includes(`https://github.com/${AGY_FAMILY_GITHUB_REPO}`));
   assert.ok(js.includes(AGY_FAMILY_NPM_PACKAGE));
-  assert.ok(html.includes('data-src="byok"'));
-  assert.ok(html.includes('data-src="subscription"'));
+  assert.equal(html.includes('data-src="byok"'), false);
+  assert.equal(html.includes('data-src="subscription"'), false);
 
   assert.equal(html.includes('xy-tuoren'), false);
   assert.equal(js.includes('xy-tuoren'), false);

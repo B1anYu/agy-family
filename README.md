@@ -2,7 +2,7 @@
 
 **零模型上下文注入、纯透明用量记录的 Google One AI Pro / Ultra（Antigravity）家庭组看板。**
 
-Forked & refactored from [`xy-tuoren/agy-family`](https://github.com/xy-tuoren/agy-family) (`v0.7.25`) — 聚焦透明用量记录、官方双池余量监测与 BYOK 分离统计。
+Forked & refactored from [`xy-tuoren/agy-family`](https://github.com/xy-tuoren/agy-family) (`v0.7.25`) — 聚焦纯订阅透明用量记录、官方双池余量监测与 BYOK 自动过滤不入库。
 
 **简体中文** · [English](./README.en.md)
 
@@ -18,9 +18,9 @@ Forked & refactored from [`xy-tuoren/agy-family`](https://github.com/xy-tuoren/a
   - 不强迫分配 `--quota` 份额、不标红超额、不锁定成员客户端、不触发 `lock.bypassed` 告警。
   - 清晰展示各成员实际用量（Tokens / 轮次 / 缓存命中 / 参考金额 / 组内占比）、7 天与 24 小时趋势、多设备同步状态，以及 Google 官方 **Gemini / Claude 5h & 周双池真实剩余百分比**与重置倒计时。
   - 官方双池额度通过未修改的官方 `agy` 二进制只读采集（不修改 `settings.json`）。
-- **BYOK 步级精准分离**：
+- **BYOK 步级识别并自动排除不入库**：
   - 针对同一对话 `.db` 中混用 Google OAuth 与 BYOK API Key（`GEMINI_API_KEY` + `agy --settings '{"modelProvider":"gemini"}'`）的场景，通过 `steps.metadata.f[9].8`（`responseId` vs `sessionID`）进行步级零 PII 判定，并支持 BYOK 模型枚举（`1467` / `1468` -> `Gemini 4 Neon`）。
-  - BYOK 用量独立标记为 `source: "byok"`：**严格排除在 Google 家庭组周池订阅核算与周快照之外**，同时在看板支持 `全部` / `订阅` / `桌面 IDE` / `CLI` / `BYOK` 一键切换查看；也支持 `agy-family sync --exclude-byok` 本地排除上传。
+  - 客户端同步与服务端 `/api/sync` 均会自动跳过 BYOK 轮次（不入库、不进入看板与周池核算），确保看板上每一项数据 100% 均为纯净的 Google 家庭组订阅用量。
 - **零隐私泄露 & 零依赖**：
   - 仅依赖 Node.js `>= 22.13` 内置 `node:sqlite`，绝不上传 Prompt、代码、文件路径或 Google 凭据，随时可运行 `agy-family audit` 核对原始 JSON。
   - 兼容现有 SQLite / D1 Schema（零破坏性迁移，平滑就地升级）。
@@ -64,7 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/B1anYu/agy-family/main/scripts/inst
 ```bash
 agy-family status [--period today|7d|cycle|30d]   # 查看成员用量与官方双池余量
 agy-family open                                   # 免密打开网页看板
-agy-family sync [--refresh-quota] [--exclude-byok] # 手动同步用量与官方额度
+agy-family sync [--refresh-quota]                 # 手动同步订阅用量与官方额度（自动排除 BYOK）
 agy-family ls                                     # 查看本机管理与加入的家庭组
 agy-family doctor                                 # 诊断运行环境、Stop 钩子及零注入状态
 agy-family hook [on|off|status]                   # 管理 Stop 后台同步钩子并清理旧注入

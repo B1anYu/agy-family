@@ -227,7 +227,7 @@ export function createApp({
             ? 'custom'
             : 'today';
         const rawSource = url.searchParams.get('source');
-        const source = rawSource === 'subscription' || USAGE_SOURCES.includes(rawSource)
+        const source = USAGE_SOURCES.includes(rawSource) && rawSource !== 'byok'
           ? rawSource
           : 'all';
         const board = await buildBoardPayload(db, {
@@ -269,7 +269,7 @@ export function createApp({
             ? 'custom'
             : 'cycle';
         const rawSource = url.searchParams.get('source');
-        const source = rawSource === 'subscription' || USAGE_SOURCES.includes(rawSource)
+        const source = USAGE_SOURCES.includes(rawSource) && rawSource !== 'byok'
           ? rawSource
           : 'all';
         const board = await buildBoardPayload(db, {

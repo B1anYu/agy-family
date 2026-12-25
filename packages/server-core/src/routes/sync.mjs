@@ -327,6 +327,7 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
         : null;
     const memberFloorHour = memberUsageSince !== null ? Math.floor(memberUsageSince / 3_600_000) * 3_600_000 : null;
     const skippedBeforeUsageSinceIndexes = [];
+    const skippedByokIndexes = [];
     const normalizedBuckets = [];
     const unknownModelsSeen = new Set();
     const rateCheckOpts = {
@@ -347,6 +348,10 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
         continue;
       }
       const source = normalizeUsageSource(b.source);
+      if (source === 'byok') {
+        skippedByokIndexes.push(index);
+        continue;
+      }
       if (expectedEmailHash && (accountStatus !== 'verified' || reportedAccountStatus === 'unbound') && isHostedUsageSource(source)) continue;
       let model = normalizeModelName(b.model).replace(/[\x00-\x1f\x7f]/g, '').trim() || 'Unknown';
       if (!isKnownModelRate(model, rateCheckOpts)) {
@@ -1031,7 +1036,7 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
     const blockingRollbackCount =
       rollbackFindings.length > 0 && isMaterialRollback && !allRollbacksPastHour ? rollbackFindings.length : 0;
 
-    const accepted = normalizedBuckets.length + skippedBeforeUsageSinceIndexes.length;
+    const accepted = normalizedBuckets.length + skippedBeforeUsageSinceIndexes.length + skippedByokIndexes.length;
     const usageThroughAt = unverifiedHostedTotals || nativeUpgrade?.resend
       ? null
       : acceptedCoverage(body, { accountStatus, count: accepted, blocked: blockingRollbackCount, now });
@@ -1326,8 +1331,8 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
         compareSemverStr(version, '0.7.3') < 0,
     );
     const acceptedIndexes =
-      skippedBeforeUsageSinceIndexes.length > 0
-        ? [...normalizedBuckets.map((b) => b.index), ...skippedBeforeUsageSinceIndexes].sort((a, b) => a - b)
+      skippedBeforeUsageSinceIndexes.length > 0 || skippedByokIndexes.length > 0
+        ? [...normalizedBuckets.map((b) => b.index), ...skippedBeforeUsageSinceIndexes, ...skippedByokIndexes].sort((a, b) => a - b)
         : normalizedBuckets.map((b) => b.index);
     const reportedIntegrityBlocked = isLegacyRollbackLoopClient ? 0 : integrityBlockedCount;
     return jsonRes({
@@ -1336,6 +1341,7 @@ export async function handleSyncRoute({ request, path, now, ctx }) {
       ...(nativeUpgrade?.resend ? { resendNativeForks: true } : {}),
       ...(accepted > 0 && accepted < buckets.length ? { acceptedBucketIndexes: acceptedIndexes } : {}),
       ...(skippedBeforeUsageSinceIndexes.length > 0 ? { truncatedBeforeUsageSince: skippedBeforeUsageSinceIndexes.length } : {}),
+      ...(skippedByokIndexes.length > 0 ? { ignoredByokBuckets: skippedByokIndexes.length } : {}),
       pausedByAccountMismatch: accountStatus === 'mismatch',
       masterQuotaUpdated,
       masterSubscriptionQuota: todayBoard.masterSubscriptionQuota,

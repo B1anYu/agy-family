@@ -733,7 +733,7 @@ async function uploadUsage({
   automatic = false,
   requests,
   trustHosted = false,
-  excludeByok = false,
+  excludeByok = true,
   multiLabel = '',
   assertCurrent,
 } = {}) {
@@ -1493,7 +1493,8 @@ async function main() {
     const refreshQuota = args.includes('--refresh-quota') || args.includes('--refresh');
     const noProbe = args.includes('--no-probe');
     const trustHosted = args.includes('--trust-hosted');
-    const excludeByok = args.includes('--exclude-byok');
+    // BYOK API-key turns are always detected and excluded from family subscription sync.
+    const excludeByok = true;
     const groupSelector = readSingleFlag(args, ['--group', '--host'], '--group/--host');
     const membershipIdSelector = readSingleFlag(args, ['--membership-id'], '--membership-id');
     const memberOnly = args.includes('--member-only') || Boolean(membershipIdSelector);

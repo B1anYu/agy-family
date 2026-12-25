@@ -18,19 +18,17 @@ const seenHostedSources = new Set();
 function syncHostedFilterButtons(tb) {
   const hostEl = document.getElementById('sourceFilter');
   if (!hostEl) return;
-  for (const key of ['byok', 'orca', 't3code', 'acp']) {
+  for (const key of ['orca', 't3code', 'acp']) {
     if ((tb && tb[key + 'Usd'] > 0) || sourceFilter === key) {
       seenHostedSources.add(key);
     }
     const btn = hostEl.querySelector('button[data-src="' + key + '"]');
     if (btn) btn.hidden = !seenHostedSources.has(key);
   }
-  const subBtn = hostEl.querySelector('button[data-src="subscription"]');
-  if (subBtn) subBtn.hidden = !(seenHostedSources.has('byok') || sourceFilter === 'subscription');
 }
 
 function sourceParts(sources, pctSuffix = 'Pct') {
-  return Object.entries({ desktop: 'IDE', cli: 'CLI', byok: 'BYOK', orca: 'Orca', t3code: 'T3 Code', acp: 'ACP' })
+  return Object.entries({ desktop: 'IDE', cli: 'CLI', orca: 'Orca', t3code: 'T3 Code', acp: 'ACP' })
     .filter(([key]) => sources?.[key + 'Usd'] > 0)
     .map(([key, label]) => label + ' ' + (sources[key + pctSuffix] || 0) + '%');
 }

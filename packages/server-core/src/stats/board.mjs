@@ -370,6 +370,8 @@ export async function buildBoardPayload(
   const liveTodayUsdByMember = new Map();
 
   for (const b of buckets || []) {
+    const src = normalizeUsageSource(b.source);
+    if (src === 'byok') continue;
     const memberObj = byMember.get(b.member_id) || null;
     if (memberObj) {
       let mBuckets = bucketsByMember.get(b.member_id);
@@ -385,10 +387,7 @@ export async function buildBoardPayload(
       }
     }
 
-    const src = normalizeUsageSource(b.source);
-    if (sourceFilter === 'subscription') {
-      if (src === 'byok') continue;
-    } else if (sourceFilter !== 'all' && src !== sourceFilter) {
+    if (sourceFilter !== 'all' && src !== sourceFilter) {
       continue;
     }
 
@@ -1060,7 +1059,7 @@ export async function buildMemberDetailPayload(
   const detailResults = await runBatchRead(db, detailReadStmts);
   const activeMembers = detailResults[0] || [];
   const detailQuotaRows = detailResults[1] || [];
-  const groupRows = detailResults[2] || [];
+  const groupRows = (detailResults[2] || []).filter((r) => normalizeUsageSource(r?.source) !== 'byok');
   const allDevices = detailResults[3] || [];
   const rawDetailPoolChanges = detailResults[4] || [];
   const rawDetailDropSnapshots = detailResults[5] || [];
@@ -1143,6 +1142,7 @@ export async function buildMemberDetailPayload(
   );
 
   for (const b of rows || []) {
+    if (normalizeUsageSource(b.source) === 'byok') continue;
     const inp = Number(b.input_tokens) || 0;
     const out = Number(b.output_tokens) || 0;
     const cached = Number(b.cache_read_tokens) || 0;

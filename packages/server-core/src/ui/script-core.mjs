@@ -30,7 +30,7 @@ const computeInverseQuotaAllocation = ${computeInverseQuotaAllocation.toString()
 const I18N = {
   zh: {
     today: '今日', week: '近 7 天', cycle: '本周期', days30: '30 天',
-    srcAll: '全部', srcSub: '订阅', srcIde: '桌面 IDE', chart24h: '24 小时', chartDaily: '按日走势',
+    srcAll: '全部', srcIde: '桌面 IDE', chart24h: '24 小时', chartDaily: '按日走势',
     guideBtn: '加入指南', admin: '家庭组管理', exportCsv: '导出 CSV', lock: '锁定退出',
     heroSpend: '家庭组总用量', kpiQuota: '成员与设备', kpiCache: '缓存命中与端侧', kpiMaster: '主号订阅额度', bindMasterLink: '立即同步',
     membersPanelTitle: '成员用量与同步状态',
@@ -84,7 +84,7 @@ const I18N = {
   },
   en: {
     today: 'Today', week: '7 days', cycle: 'Cycle', days30: '30 days',
-    srcAll: 'All', srcSub: 'Sub', srcIde: 'IDE', chart24h: '24h', chartDaily: 'Daily',
+    srcAll: 'All', srcIde: 'IDE', chart24h: '24h', chartDaily: 'Daily',
     guideBtn: 'How to join', admin: 'Manage family', exportCsv: 'Export CSV', lock: 'Lock',
     heroSpend: 'Family group usage', kpiQuota: 'Members & devices', kpiCache: 'Cache & clients', kpiMaster: 'Master subscription', bindMasterLink: 'Sync now',
     membersPanelTitle: 'Member usage & sync status',

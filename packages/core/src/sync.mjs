@@ -134,7 +134,7 @@ export async function buildSyncPayload({
   home,
   roots = null,
   sourceFilter = 'all',
-  excludeByok = false,
+  excludeByok = true,
   reader = null,
   fileCache = null,
   syncedHashes = null,
@@ -254,7 +254,7 @@ export async function buildSyncPayload({
   const activeBySource = { ...(detected.bySource || {}) };
   if (cleanExpected) {
     const cliFallback = detected.bySource?.cli || (detected.emailHash === cleanExpected ? cleanExpected : null);
-    activeBySource.byok = cliFallback;
+    if (!excludeByok) activeBySource.byok = cliFallback;
     for (const src of USAGE_SOURCES) {
       if (!isHostedUsageSource(src)) continue;
       if (verifiedHosted.includes(src)) {
@@ -302,6 +302,12 @@ export async function buildSyncPayload({
   if (cleanExpected && !trustHostedSources) {
     for (const map of [nextSyncedHashes, attr.nextLedger.lastRaw, attr.nextLedger.excluded]) {
       for (const key of Object.keys(map)) if (key.split('|', 2)[1] === 'orca') delete map[key];
+    }
+  }
+  if (excludeByok) {
+    for (const map of [nextSyncedHashes, attr.nextLedger?.lastRaw, attr.nextLedger?.excluded]) {
+      if (!map) continue;
+      for (const key of Object.keys(map)) if (key.split('|', 2)[1] === 'byok') delete map[key];
     }
   }
 

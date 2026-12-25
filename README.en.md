@@ -17,9 +17,9 @@ Forked & refactored from [`xy-tuoren/agy-family`](https://github.com/xy-tuoren/a
 - **Pure Transparent Usage Tracking**:
   - Removes forced `--quota` allocation, red over-quota flags, `auto-lock` client blocking, and `lock.bypassed` alerts.
   - Shows actual member usage (tokens, steps, cache hit rate, ref USD, share %), trends, multi-device status, and official Google **Gemini / Claude 5h & weekly remaining %** via the unmodified official `agy` binary.
-- **Step-Level BYOK Separation**:
+- **Step-Level BYOK Auto-Exclusion (Never Stored)**:
   - Distinguishes BYOK API-key turns (`f[9].8` `responseId` without `sessionID`) from official Google OAuth turns at the individual step level, even inside mixed conversation `.db` files, and maps BYOK Gemini 4 Neon enums (`1467` / `1468`).
-  - Tags BYOK turns as `source: "byok"`, strictly excluding them from Google Family subscription pool math and weekly pool snapshots while letting you view `All` / `Sub` / `IDE` / `CLI` / `BYOK` on the dashboard (or skip locally with `agy-family sync --exclude-byok`).
+  - Automatically excludes BYOK turns at both client sync and server `/api/sync` ingest so BYOK usage never enters the database and every metric on the dashboard reflects 100% pure Google Family subscription usage.
 - **Zero Dependencies & Non-Destructive DB Upgrade**:
   - Built on Node.js `>= 22.13` built-in `node:sqlite`. Fully compatible with existing SQLite / D1 databases (`2026-12-21.1`).
 

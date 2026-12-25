@@ -72,10 +72,8 @@ export function renderBodyMarkup({ safeTitle, faviconSvg, serverVersion = SERVER
     </div>
     <div class="seg-group" id="sourceFilter">
       <button data-src="all" class="active" data-i18n="srcAll">全部</button>
-      <button data-src="subscription" hidden data-i18n="srcSub">订阅</button>
       <button data-src="desktop" data-i18n="srcIde">桌面 IDE</button>
       <button data-src="cli">CLI</button>
-      <button data-src="byok" hidden>BYOK</button>
       <button data-src="orca" hidden>Orca</button>
       <button data-src="t3code" hidden>T3 Code</button>
       <button data-src="acp" hidden>ACP</button>

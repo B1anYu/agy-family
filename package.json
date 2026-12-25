@@ -1,6 +1,6 @@
 {
   "name": "@b1anyu/agy-family",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Zero-privacy-leak, zero-context-injection transparent usage dashboard for Google One / Antigravity family groups.",
   "license": "MIT",
   "type": "module",
